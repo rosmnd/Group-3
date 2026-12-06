@@ -218,6 +218,12 @@ test('grading: override validated and audited, analytics', async () => {
   assert.equal((await p.put(`/api/professor/attempts/${a.attemptId}/override`, { score: 99, reason: 'too high' })).status, 400);
   assert.equal((await p.put(`/api/professor/attempts/${a.attemptId}/override`, { score: 5, reason: 'manual review' })).status, 200);
   assert.equal((await p.get('/api/professor/exams/1/analytics')).json.items.length, 10);
+  const list = (await p.get('/api/professor/exams')).json.find((x) => x.id === 1);
+  assert.equal(list.topic, 'Quizzes');
+  assert.ok(list.published_at);
+  assert.equal(list.submitted_count, 1);
+  assert.equal((await p.get('/api/professor/sections')).json[0].professor_name, 'Prof. Ada Reyes');
+  assert.equal(live.exam.section_id, 1);
 });
 
 test('incident report exports (XML validates, CSV, PDF)', async () => {

@@ -2,6 +2,7 @@
 //   #/  home    #/calendar    #/todo    #/c/:id[/classwork|/people]    #/c/:id/e/:examId
 import { h, api, get, post, del, setCsrf, mount, toast, fail, formModal, confirmBox, $ } from './common.js';
 import { icon } from './icons.js';
+import { avatar, colorOf, letterAvatar } from './ui.js';
 
 const app = $('#app');
 let me = null, classes = [], work = [];
@@ -11,15 +12,6 @@ let todoTab = 'assigned', topicFilter = '';
 const els = {};
 
 // ---------------- helpers ----------------
-const PALETTE = ['#1967d2', '#188038', '#e37400', '#a142f4', '#d93025', '#007b83', '#c2185b', '#5f6368', '#3367d6', '#0b8043'];
-const colorOf = (id) => PALETTE[Number(id) % PALETTE.length];
-const hashStr = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-const initials = (n) => { const p = String(n || '?').replace(/^(prof\.?|dr\.?)\s+/i, '').trim().split(/\s+/); return ((p[0]?.[0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
-const avatar = (name, size = 40, color) => {
-  const a = h('div', { class: 'avatar', title: name }, initials(name));
-  a.style.width = a.style.height = `${size}px`; a.style.fontSize = `${Math.round(size * 0.4)}px`; a.style.background = color || PALETTE[hashStr(name) % PALETTE.length];
-  return a;
-};
 const dShort = (d) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const dLong = (d) => new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const STATUS = { assigned: 'Assigned', in_progress: 'In progress', submitted: 'Submitted', missed: 'Missed', upcoming: 'Upcoming' };
@@ -69,11 +61,7 @@ function renderSide(route) {
     enrolledOpen && classes.map((c) => h('a', { class: `navclass ${route.cid === c.id ? 'active' : ''}`, href: `#/c/${c.id}` },
       avatarLetter(c), h('div', { class: 'nc' }, h('b', {}, c.course_title), h('span', {}, c.section)))));
 }
-function avatarLetter(c) {
-  const a = h('div', { class: 'avatar' }, c.course_title[0].toUpperCase());
-  a.style.width = a.style.height = '32px'; a.style.background = colorOf(c.id); a.style.fontSize = '14px';
-  return a;
-}
+const avatarLetter = (c) => letterAvatar(c.course_title, c.id);
 
 function joinDialog() {
   formModal('Join class', [{ name: 'code', label: 'Class code', required: true, hint: 'Ask your professor for the class code, then enter it here. Codes are 7 letters or numbers.' }], {},

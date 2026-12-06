@@ -26,7 +26,7 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
   const browser = await puppeteer.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
   const problems = [];
   // Each role gets its own isolated cookie jar.
-  const fresh = async (tag) => { const ctx = await (browser.createBrowserContext || browser.createIncognitoBrowserContext).call(browser); const p = await ctx.newPage(); watch(p, tag); return p; };
+  const fresh = async (tag) => { const ctx = await (browser.createBrowserContext || browser.createIncognitoBrowserContext).call(browser); const p = await ctx.newPage(); await p.setViewport({ width: 1280, height: 800 }); watch(p, tag); return p; };
   const watch = (page, tag) => {
     page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/Failed to load resource/.test(m.text())) problems.push(`${tag}: ${m.text()}`); });
     page.on('pageerror', (e) => problems.push(`${tag} pageerror: ${e.message}`));
@@ -50,22 +50,52 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     await login(admin, 'admin@atlas.test', 'Admin#12345');
     await admin.waitForSelector('.stat');
     ok((await admin.$$eval('.stat', (n) => n.length)) === 5, 'admin dashboard renders stats');
+    await admin.setViewport({ width: 1280, height: 800 }); await admin.screenshot({ path: 'test/screens-admin-dashboard.png' });
     for (const [hash, text] of [['#/terms', 'Terms'], ['#/sections', 'IT107B'], ['#/students', 'Juan Dela Cruz'], ['#/users', 'Professors'], ['#/rules', 'Global security policy'], ['#/audit', 'System audit log']]) {
       await admin.evaluate((x) => { location.hash = x; }, hash);
       await hasText(admin, text);
+      if (hash === '#/sections' || hash === '#/students') await admin.screenshot({ path: `test/screens-admin${hash.slice(1).replace('/', '-')}.png` });
       ok(true, `admin view ${hash}`);
     }
 
-    // ---- Professor ----
+    // ---- Professor (Classroom-style teacher view) ----
     const prof = await fresh('prof');
     await login(prof, 'prof@atlas.test', 'Prof#123456');
-    await hasText(prof, 'CS301 Quiz 1');
-    ok(true, 'professor sees exam list');
-    await prof.evaluate(() => { location.hash = '#/classes'; });
+    await prof.waitForSelector('.cls-card');
+    const pcard = await prof.$eval('.cls-card', (e) => e.innerText);
+    ok(/Information Assurance/.test(pcard) && /CS301A/.test(pcard) && /5 students/.test(pcard), 'professor home is a grid of class cards with the class code');
+    ok((await prof.$$eval('.cr-side .navclass', (n) => n.length)) === 1, 'sidebar lists the taught class');
+    await prof.screenshot({ path: 'test/screens-prof-home.png' });
+    await prof.evaluate(() => { location.hash = '#/c/1'; });
+    await prof.waitForSelector('.banner');
+    ok((await prof.$$eval('.cr-tab', (n) => n.map((x) => x.textContent))).join() === 'Stream,Classwork,People', 'class page has Stream / Classwork / People tabs');
+    await hasText(prof, 'Create a new exam for your class');
+    await hasText(prof, 'You posted a new exam: CS301 Quiz 1');
     await hasText(prof, 'CS301A');
-    ok(true, 'professor sees class code');
-    await prof.evaluate(() => { location.hash = '#/exam/1'; });
+    ok(true, 'stream shows class code card, upcoming and the posted-exam feed');
+    await prof.screenshot({ path: 'test/screens-prof-stream.png' });
+    await clickText(prof, '.cr-tab', 'Classwork');
+    await hasText(prof, 'Quizzes'); await hasText(prof, 'submitted');
+    await hasText(prof, 'Create');
+    await prof.screenshot({ path: 'test/screens-prof-classwork.png' });
+    ok(true, 'classwork lists exams by topic with submission counts');
+    await clickText(prof, '.cr-tab', 'People');
+    await hasText(prof, 'Teachers'); await hasText(prof, 'Juan Dela Cruz');
+    ok(true, 'people tab lists teacher and students');
+    await prof.evaluate(() => { location.hash = '#/c/1/classwork'; });
+    await prof.waitForSelector('.work-row');
+    await clickText(prof, '.work-row', 'CS301 Quiz 1');
+    await hasText(prof, 'Exam status'); await hasText(prof, 'Open live monitor'); await hasText(prof, 'Do not leave fullscreen');
+    await prof.screenshot({ path: 'test/screens-prof-exam.png' });
+    ok(true, 'exam page shows status counts and actions');
+    await prof.evaluate(() => { location.hash = '#/exam/new/1'; });
     await hasText(prof, 'Anti-cheating');
+    ok(await prof.$eval('select', (s) => s.options[s.selectedIndex].text.includes('CS301')), 'new exam from a class presets that class');
+    await prof.screenshot({ path: 'test/screens-prof-editor.png' });
+    await prof.evaluate(() => { location.hash = '#/calendar'; });
+    await prof.waitForSelector('.cal');
+    await prof.evaluate(() => { location.hash = '#/exams'; });
+    await hasText(prof, 'All exams'.slice(0, 0) + 'CS301 Midterm');
     await prof.evaluate(() => { location.hash = '#/live/1'; });
     await hasText(prof, 'Maria Santos');
     ok(true, 'live monitor shows roster');
@@ -129,6 +159,7 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     await hasText(stu, 'Exam rules');
     await stu.evaluate(() => { [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Begin exam')).click(); });
     await stu.waitForSelector('.qtext');
+    await stu.screenshot({ path: 'test/screens-exam.png' });
     ok(true, 'exam started');
     await stu.evaluate(() => document.querySelectorAll('.lock-overlay').forEach((e) => e.remove())); // headless cannot enter fullscreen
     ok(!(await stu.evaluate(() => document.documentElement.outerHTML.includes('"answer"'))), 'no answer key in DOM');
@@ -140,6 +171,7 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
 
     await prof.bringToFront();
     await prof.waitForFunction(() => document.body.innerText.toLowerCase().includes('copy'), { timeout: 8000 });
+    await prof.screenshot({ path: 'test/screens-prof-live.png' });
     ok(true, 'professor live ticker received the copy event over WebSocket');
 
     await stu.bringToFront();

@@ -17,9 +17,9 @@ const isAdmin = (req) => req.user.role === 'admin';
 
 // ---------- Sections ----------
 router.get('/sections', wrap(async (req, res) => res.json(await db.query(
-  `SELECT s.id, s.name, s.join_code, t.name AS term_name, c.code AS course_code, c.title AS course_title,
+  `SELECT s.id, s.name, s.join_code, s.professor_id, u.full_name AS professor_name, t.name AS term_name, c.code AS course_code, c.title AS course_title,
           (SELECT count(*)::int FROM enrollments en WHERE en.section_id = s.id) AS student_count
-   FROM sections s JOIN terms t ON t.id = s.term_id JOIN courses c ON c.id = s.course_id
+   FROM sections s JOIN terms t ON t.id = s.term_id JOIN courses c ON c.id = s.course_id LEFT JOIN users u ON u.id = s.professor_id
    WHERE ($1 OR s.professor_id = $2) ORDER BY t.start_date DESC NULLS LAST, c.code, s.name`, [isAdmin(req), req.user.id]))));
 
 router.get('/sections/:id/students', wrap(async (req, res) => {
@@ -138,11 +138,12 @@ async function setExamQuestions(t, req, examId, ids) {
 }
 
 router.get('/exams', wrap(async (req, res) => res.json(await db.query(
-  `SELECT e.id, e.title, e.status, e.start_at, e.end_at, e.duration_min, e.section_id, e.owner_id,
+  `SELECT e.id, e.title, e.status, e.topic, e.published_at, e.created_at, e.start_at, e.end_at, e.duration_min, e.section_id, e.owner_id,
           s.name AS section_name, c.code AS course_code,
           (SELECT count(*)::int FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
           (SELECT count(*)::int FROM attempts a WHERE a.exam_id = e.id) AS attempt_count,
-          (SELECT count(*)::int FROM attempts a WHERE a.exam_id = e.id AND a.status = 'in_progress') AS live_count
+          (SELECT count(*)::int FROM attempts a WHERE a.exam_id = e.id AND a.status = 'in_progress') AS live_count,
+          (SELECT count(*)::int FROM attempts a WHERE a.exam_id = e.id AND a.status = 'submitted') AS submitted_count
    FROM exams e JOIN sections s ON s.id = e.section_id JOIN courses c ON c.id = s.course_id
    WHERE ($1 OR e.owner_id = $2) ORDER BY e.start_at DESC`, [isAdmin(req), req.user.id]))));
 

@@ -136,3 +136,34 @@ body.cr { background: var(--cr-bg); color: var(--cr-ink); font-family: "Google S
 .cal .ev { display: block; width: 100%; text-align: left; border: 0; color: #fff; border-radius: 4px; padding: .1rem .35rem; margin-top: 2px; font-size: .72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .todo-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--cr-line); margin-bottom: 1rem; }
 .todo-tabs button { background: none; border: 0; border-bottom: 3px solid transparent; color: var(--cr-sub); border-radius: 0; padding: .8rem 1.4rem; font-weight: 500; } .todo-tabs button.active { color: var(--cr-blue); border-bottom-color: var(--cr-blue); }
+
+/* ---------- shared fixes so every button type matches ---------- */
+.menu button:hover, .tile-btn:hover, .feed-item:hover, .work-row:hover, .topic-list button:hover, .todo-tabs button:hover,
+.link-btn:hover, .navitem:hover, .icon-btn:hover, .palette button:hover, .tabs button:hover { box-shadow: none; }
+.todo-tabs button:hover { background: #f8f9fa; color: var(--cr-ink); }
+.work-row { border-radius: 0; }
+.menu button { font-weight: 400; }
+
+/* ---------- staff console pages inside the Classroom shell ---------- */
+.role-chip { font-size: .7rem; font-weight: 500; background: var(--cr-sel); color: #041e49; padding: .1rem .6rem; border-radius: 999px; margin-left: .2rem; }
+.nav-head { font-size: .72rem; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--cr-sub); padding: 1rem 1.4rem .3rem; }
+.cr-main { max-width: 1280px; }
+.cr-main > h1, .cr-main > .row > h1 { font-size: 1.5rem; font-weight: 400; margin: 1.1rem .2rem .8rem; }
+.cr-main > p.muted { margin: -.4rem .2rem 1rem; }
+.cr-main > .alert { margin-left: .2rem; }
+.cr-main .card > h2, .cr-main .card > .row > h2 { font-weight: 500; font-size: 1.1rem; }
+
+.menu.floating { position: fixed; right: auto; bottom: auto; z-index: 80; }
+.menu button.danger-text { color: var(--bad-d); }
+.kebab { display: inline-block; }
+.row.actions { justify-content: flex-end; flex-wrap: nowrap; gap: .35rem; }
+td .icon-btn { width: 34px; height: 34px; }
+
+/* teacher class pages */
+.compose { display: flex; align-items: center; gap: 1rem; width: 100%; background: #fff; color: var(--cr-sub); border: 1px solid var(--cr-line); border-radius: 8px; padding: 1rem 1.2rem; margin-bottom: .8rem; text-align: left; font-weight: 400; box-shadow: none; }
+.compose:hover { background: #fff; color: var(--cr-blue); box-shadow: 0 1px 3px rgba(60, 64, 67, .3); }
+.code-big { font-size: 1.6rem; letter-spacing: .08em; color: var(--cr-blue); margin: .2rem 0 .3rem; }
+.create-btn { display: inline-flex; align-items: center; gap: .5rem; padding: .55rem 1.3rem; }
+.gap-b { margin-bottom: 1rem; }
+.stat-line { display: flex; justify-content: space-between; padding: .45rem 0; border-bottom: 1px solid #f1f3f4; font-size: .92rem; } .stat-line b { font-weight: 500; }
+.stack { display: grid; gap: .5rem; margin-top: 1rem; } .stack button.block { margin-top: 0; padding: .55rem; }

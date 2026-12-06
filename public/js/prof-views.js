@@ -1,3 +1,4 @@
+import { kebab } from './ui.js';
 import { h, get, post, put, del, api, mount, clear, toast, fail, errText, formModal, modal, confirmBox, table, pill, btn, fmtDate, fmtMs, toLocalInput, pickFile, readFile } from './common.js';
 
 const go = (hash) => { location.hash = hash; };
@@ -12,15 +13,17 @@ export const profViews = {
       { label: 'Window', render: (r) => h('span', { class: 'small' }, `${fmtDate(r.start_at)} to ${fmtDate(r.end_at)}`) },
       { label: 'Q', key: 'question_count' }, { label: 'Status', render: (r) => pill(r.status) },
       { label: 'Taking', render: (r) => `${r.live_count} / ${r.attempt_count}` },
-      { label: '', right: true, render: (r) => h('div', { class: 'row' },
-        btn('Edit', () => go(`#/exam/${r.id}`)),
-        btn(r.status === 'published' ? 'Unpublish' : 'Publish', async () => { try { await post(`/api/professor/exams/${r.id}/publish`, { published: r.status !== 'published' }); profViews.exams(root); } catch (e) { fail(e); } }),
-        btn('Codes', () => profViews.codes(r)),
+      { label: '', right: true, render: (r) => h('div', { class: 'row actions' },
         btn('Live', () => go(`#/live/${r.id}`), 'small'),
         btn('Results', () => go(`#/results/${r.id}`)),
-        btn('Print', () => window.open(`/api/professor/exams/${r.id}/print`, '_blank')),
-        btn('XML', () => dl(`/api/professor/exams/${r.id}/export`)),
-        btn('Delete', async () => { if (await confirmBox('Delete exam', `Delete "${r.title}"?`, 'Delete')) { try { await del(`/api/professor/exams/${r.id}`); profViews.exams(root); } catch (e) { fail(e); } } }, 'small danger')) },
+        btn('Edit', () => go(`#/exam/${r.id}`)),
+        kebab([
+          { label: r.status === 'published' ? 'Unpublish' : 'Publish', run: async () => { try { await post(`/api/professor/exams/${r.id}/publish`, { published: r.status !== 'published' }); profViews.exams(root); } catch (e) { fail(e); } } },
+          { label: 'Access codes', run: () => profViews.codes(r) },
+          { label: 'Print papers', run: () => window.open(`/api/professor/exams/${r.id}/print`, '_blank') },
+          { label: 'Export XML', run: () => dl(`/api/professor/exams/${r.id}/export`) },
+          { label: 'Delete', danger: true, run: async () => { if (await confirmBox('Delete exam', `Delete "${r.title}"?`, 'Delete')) { try { await del(`/api/professor/exams/${r.id}`); profViews.exams(root); } catch (e) { fail(e); } } } },
+        ])) },
     ], rows) : h('p', { class: 'muted' }, 'No exams yet.');
     mount(root, h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Exams'),
       btn('Import exam XML', async () => {
@@ -34,12 +37,12 @@ export const profViews = {
   },
 
   // ---------------- Exam editor ----------------
-  async examEditor(root, id) {
+  async examEditor(root, id, presetSection) {
     const [sections, bank, exam] = await Promise.all([
       get('/api/professor/sections'), get('/api/professor/questions'), id === 'new' ? null : get(`/api/professor/exams/${id}`)]);
     const locked = exam && exam.attempt_count > 0;
     const now = new Date(), later = new Date(Date.now() + 86400000);
-    const e = exam || { title: '', instructions: '', section_id: sections[0]?.id, start_at: now, end_at: later, duration_min: 30, passing_score: 60,
+    const e = exam || { title: '', instructions: '', section_id: sections.find((s) => s.id === Number(presetSection))?.id ?? sections[0]?.id, start_at: now, end_at: later, duration_min: 30, passing_score: 60,
       max_tab_switches: 3, max_suspicion: 100, auto_action: 'submit', shuffle_questions: true, shuffle_options: true, question_ids: [] };
     const f = {};
     const inp = (name, label, props = {}) => (f[name] = h('input', { value: e[name] ?? '', ...props }), h('div', {}, h('label', {}, label), f[name]));
@@ -69,7 +72,7 @@ export const profViews = {
       };
       try {
         if (exam) await put(`/api/professor/exams/${exam.id}`, payload); else await post('/api/professor/exams', payload);
-        toast('Exam saved', 'ok'); go('#/exams');
+        toast('Exam saved', 'ok'); go(`#/c/${payload.section_id}/classwork`);
       } catch (x) { err.textContent = errText(x); err.classList.remove('hidden'); }
     };
     e.start_at = toLocalInput(e.start_at); e.end_at = toLocalInput(e.end_at);
@@ -86,7 +89,7 @@ export const profViews = {
         h('label', { class: 'check' }, f.shuffle_options, 'Shuffle answer options per student')),
       h('div', { class: 'card' }, h('div', { class: 'row' }, h('h3', { class: 'grow' }, 'Questions'), topicSel, counter), list,
         !bank.length && h('p', { class: 'muted' }, 'Your question bank is empty. Add questions first.')),
-      h('div', { class: 'row' }, h('button', { type: 'button', on: { click: save } }, 'Save exam'), btn('Cancel', () => go('#/exams'), 'secondary')));
+      h('div', { class: 'row' }, h('button', { type: 'button', on: { click: save } }, 'Save exam'), btn('Cancel', () => go(`#/c/${e.section_id}/classwork`), 'secondary')));
   },
 
   // ---------------- Codes ----------------
@@ -103,23 +106,6 @@ export const profViews = {
     modal(`Access codes: ${exam.title}`, h('div', {}, h('p', { class: 'muted small' }, 'Optional extra gate. If at least one active code exists, students must enter it to start this exam (for example a code you read out in the room). With no active code, enrolled students can start from Classwork. Codes never outlast the exam window.'),
       h('button', { type: 'button', on: { click: async () => { try { await post(`/api/professor/exams/${exam.id}/codes`, {}); load(); } catch (e) { fail(e); } } } }, 'Generate new code'), h('div', { class: 'gap' }, body)),
     [{ label: 'Close', kind: 'secondary', run: (c) => c() }], { wide: true });
-    await load();
-  },
-
-  // ---------------- My classes (join codes) ----------------
-  async classes(root) {
-    const body = h('div');
-    const load = async () => {
-      const rows = await get('/api/professor/sections');
-      mount(body, table([
-        { label: 'Class', render: (r) => h('div', {}, h('b', {}, r.course_title), h('div', { class: 'muted small' }, `${r.course_code} · ${r.name} · ${r.term_name}`)) },
-        { label: 'Class code', render: (r) => h('b', { class: 'mono' }, r.join_code) }, { label: 'Students', key: 'student_count' },
-        { label: '', right: true, render: (r) => h('div', { class: 'row' },
-          btn('Students', async () => { const s = await get(`/api/professor/sections/${r.id}/students`); modal(`Students: ${r.course_code} ${r.name}`, table([{ label: 'ID', key: 'student_no' }, { label: 'Name', key: 'full_name' }], s, 'No students yet.'), [{ label: 'Close', kind: 'secondary', run: (x) => x() }], { wide: true }); }),
-          btn('New code', async () => { if (await confirmBox('New class code', 'The old code stops working for new students. Enrolled students are not affected.', 'Generate', 'primary')) { try { await post(`/api/professor/sections/${r.id}/reset-code`); toast('New code generated', 'ok'); load(); } catch (e) { fail(e); } } })) },
-      ], rows, 'You are not assigned to any class yet. Ask an administrator.'));
-    };
-    mount(root, h('h1', {}, 'My classes'), h('p', { class: 'muted' }, 'Share a class code with your students. They enter it with + Add class to join. Their Student ID account is issued by an administrator.'), h('div', { class: 'card' }, body));
     await load();
   },
 
@@ -228,7 +214,7 @@ export const profViews = {
       };
       ws.onclose = () => { conn.replaceChildren(pill('polling', 'warn')); if (location.hash.includes('/live/')) setTimeout(connect, 3000); };
     }
-    mount(root, h('div', { class: 'row' }, title, conn, btn('Back', () => go('#/exams'), 'secondary')), h('div', { class: 'card' }, counts),
+    mount(root, h('div', { class: 'row' }, title, conn, btn('Back', () => go(snap ? `#/c/${snap.exam.section_id}/classwork` : '#/exams'), 'secondary')), h('div', { class: 'card' }, counts),
       h('div', { class: 'card' }, h('h3', {}, 'Students'), grid), h('div', { class: 'card' }, h('h3', {}, 'Live event ticker'), ticker));
     await refresh(); connect();
     poll = setInterval(refresh, 5000); // fallback + keeps timers/idle states fresh
@@ -280,7 +266,7 @@ export const profViews = {
       },
     };
     async function draw() { mount(tabs, Object.keys(views).map((k) => h('button', { type: 'button', class: k === tab ? 'active' : '', on: { click: () => { tab = k; draw(); } } }, k[0].toUpperCase() + k.slice(1)))); try { await views[tab](); } catch (e) { fail(e); } }
-    mount(root, h('div', { class: 'row' }, h('h1', { class: 'grow' }, exam.title), btn('Back', () => go('#/exams'), 'secondary')), tabs, pane);
+    mount(root, h('div', { class: 'row' }, h('h1', { class: 'grow' }, exam.title), btn('Back', () => go(`#/c/${exam.section_id}/classwork`), 'secondary')), tabs, pane);
     await draw();
   },
 

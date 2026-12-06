@@ -1,3 +1,4 @@
+import { kebab } from './ui.js';
 import { h, get, post, put, del, mount, toast, fail, formModal, modal, confirmBox, table, pill, btn, fmtDate, pickFile, readFile, clear } from './common.js';
 
 const num = (extra = {}) => ({ type: 'select', numeric: true, ...extra });
@@ -14,10 +15,10 @@ async function crudView(root, { title, path, fields, cols, newLabel, beforeSave,
       if (row) await put(`/api/admin/${path}/${row.id}`, payload); else await post(`/api/admin/${path}`, payload);
       toast('Saved', 'ok'); load();
     });
-    mount(body, table([...cols, { label: '', right: true, render: (r) => h('div', { class: 'row' }, [
+    mount(body, table([...cols, { label: '', right: true, render: (r) => h('div', { class: 'row actions' }, [
       extra?.(r),
       btn('Edit', () => edit(r)),
-      btn('Delete', async () => { if (await confirmBox('Delete', 'This cannot be undone.', 'Delete')) { try { await del(`/api/admin/${path}/${r.id}`); toast('Deleted', 'ok'); load(); } catch (e) { fail(e); } } }, 'small danger'),
+      kebab([{ label: 'Delete', danger: true, run: async () => { if (await confirmBox('Delete', 'This cannot be undone.', 'Delete')) { try { await del(`/api/admin/${path}/${r.id}`); toast('Deleted', 'ok'); load(); } catch (e) { fail(e); } } } }]),
     ]) }], rows));
     addBtn.onclick = () => edit(null);
   };

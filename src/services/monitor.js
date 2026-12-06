@@ -99,7 +99,7 @@ async function snapshot(exam) {
      FROM events e JOIN attempts a ON a.id = e.attempt_id JOIN students s ON s.id = a.student_id
      WHERE a.exam_id = $1 ORDER BY e.id DESC LIMIT 50`, [exam.id]);
   const counts = students.reduce((m, s) => ((m[s.status] = (m[s.status] || 0) + 1), m), {});
-  return { serverNow: now, exam: { id: exam.id, title: exam.title }, counts, students, events: ev };
+  return { serverNow: now, exam: { id: exam.id, title: exam.title, section_id: exam.section_id }, counts, students, events: ev };
 }
 
 module.exports = { recordEvent, snapshot, computeStatus };
