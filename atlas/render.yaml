@@ -1,0 +1,24 @@
+# Render Blueprint. Create a free Postgres at Neon/Supabase and paste its URL into DATABASE_URL.
+services:
+  - type: web
+    name: atlas
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
+      - key: SEED_SECRET
+        generateValue: true

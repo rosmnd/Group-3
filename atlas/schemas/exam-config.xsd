@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ATLAS exam configuration with embedded questions. Namespace urn:atlas:exam-config:1 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="urn:atlas:exam-config:1"
+           targetNamespace="urn:atlas:exam-config:1" elementFormDefault="qualified">
+  <xs:element name="examConfig">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="NonEmpty"/>
+        <xs:element name="instructions" type="xs:string" minOccurs="0"/>
+        <xs:element name="schedule">
+          <xs:complexType>
+            <xs:attribute name="start" type="xs:dateTime" use="required"/>
+            <xs:attribute name="end" type="xs:dateTime" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="durationMinutes" type="xs:positiveInteger"/>
+        <xs:element name="passingScore">
+          <xs:simpleType><xs:restriction base="xs:decimal"><xs:minInclusive value="0"/><xs:maxInclusive value="100"/></xs:restriction></xs:simpleType>
+        </xs:element>
+        <xs:element name="antiCheating">
+          <xs:complexType>
+            <xs:attribute name="maxTabSwitches" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="maxSuspicion" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="autoAction" use="required">
+              <xs:simpleType><xs:restriction base="xs:string">
+                <xs:enumeration value="none"/><xs:enumeration value="lock"/><xs:enumeration value="submit"/>
+              </xs:restriction></xs:simpleType>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="randomization">
+          <xs:complexType>
+            <xs:attribute name="shuffleQuestions" type="xs:boolean" use="required"/>
+            <xs:attribute name="shuffleOptions" type="xs:boolean" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="questions">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="question" type="QuestionType" minOccurs="1" maxOccurs="2000"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:string" fixed="1.0"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="QuestionType">
+    <xs:sequence>
+      <xs:element name="prompt" type="NonEmpty"/>
+      <xs:choice>
+        <xs:element name="options">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="option" maxOccurs="10" minOccurs="2">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="NonEmpty">
+                      <xs:attribute name="id" type="OptId" use="required"/>
+                      <xs:attribute name="correct" type="xs:boolean" default="false"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="trueFalse" type="xs:boolean"/>
+        <xs:element name="acceptedAnswers">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="answer" type="NonEmpty" maxOccurs="20"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="type" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="multiple_choice"/>
+          <xs:enumeration value="true_false"/>
+          <xs:enumeration value="identification"/>
+          <xs:enumeration value="short_answer"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="topic" type="xs:string" default="general"/>
+    <xs:attribute name="difficulty" default="medium">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="easy"/>
+          <xs:enumeration value="medium"/>
+          <xs:enumeration value="hard"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="points" default="1">
+      <xs:simpleType>
+        <xs:restriction base="xs:decimal"><xs:minInclusive value="0"/><xs:maxInclusive value="1000"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:simpleType name="OptId"><xs:restriction base="xs:string"><xs:pattern value="[A-Za-z0-9_-]{1,20}"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="NonEmpty">
+    <xs:restriction base="xs:string"><xs:minLength value="1"/><xs:maxLength value="4000"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

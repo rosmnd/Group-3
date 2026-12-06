@@ -1,0 +1,17 @@
+body { font-family: Georgia, "Times New Roman", serif; color: #000; margin: 0; background: #eee; }
+.noprint { padding: 10px; background: #fff; border-bottom: 1px solid #ccc; text-align: center; }
+.noprint button { font: 14px system-ui; padding: 6px 14px; cursor: pointer; }
+.page { position: relative; background: #fff; width: 190mm; min-height: 270mm; margin: 10px auto; padding: 14mm; page-break-after: always; overflow: hidden; }
+h1 { font-size: 18pt; margin: 0 0 8px; }
+header table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 11pt; }
+header td { padding: 3px 0; }
+.ins { font-size: 10pt; font-style: italic; border-top: 1px solid #000; padding-top: 6px; }
+.items { padding-left: 0; list-style: none; position: relative; z-index: 2; }
+.item { margin: 0 0 14px; break-inside: avoid; font-size: 11.5pt; }
+.q { margin-bottom: 4px; } .pts { font-size: 9pt; color: #555; }
+.opts { list-style: none; margin: 0; padding-left: 20px; }
+.opts li { margin: 3px 0; } .box { display: inline-block; width: 11px; height: 11px; border: 1px solid #000; margin-right: 8px; vertical-align: -1px; }
+.line { border-bottom: 1px solid #000; height: 22px; margin-left: 20px; }
+.wm { position: absolute; left: -10%; width: 120%; text-align: center; transform: rotate(-30deg); font: bold 15pt system-ui, sans-serif; color: rgba(0, 0, 0, .07); white-space: nowrap; z-index: 1; pointer-events: none; }
+.wm1 { top: 8%; } .wm2 { top: 24%; } .wm3 { top: 40%; } .wm4 { top: 56%; } .wm5 { top: 72%; } .wm6 { top: 88%; }
+@media print { body { background: #fff; } .noprint { display: none; } .page { margin: 0; width: auto; min-height: 0; padding: 0; box-shadow: none; } @page { size: A4; margin: 14mm; } }

@@ -1,0 +1,5 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<roster xmlns="urn:atlas:roster:1">
+  <student studentNo="2024-0101" fullName="Sample Student One"/>
+  <student studentNo="2024-0102" fullName="Sample Student Two"/>
+</roster>

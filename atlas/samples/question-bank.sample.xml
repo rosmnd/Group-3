@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<questionBank xmlns="urn:atlas:question-bank:1" version="1.0">
+  <question type="multiple_choice" topic="CIA" difficulty="easy" points="1">
+    <prompt>Which property of the CIA triad ensures data is not disclosed to unauthorized parties?</prompt>
+    <options>
+      <option id="a">Integrity</option>
+      <option id="b" correct="true">Confidentiality</option>
+      <option id="c">Availability</option>
+    </options>
+  </question>
+  <question type="true_false" topic="Crypto" difficulty="easy" points="1">
+    <prompt>Hashing is a reversible operation.</prompt>
+    <trueFalse>false</trueFalse>
+  </question>
+  <question type="identification" topic="Web" difficulty="medium" points="1">
+    <prompt>What does XSS stand for?</prompt>
+    <acceptedAnswers>
+      <answer>Cross-Site Scripting</answer>
+      <answer>Cross Site Scripting</answer>
+    </acceptedAnswers>
+  </question>
+  <question type="short_answer" topic="Crypto" difficulty="hard" points="2">
+    <prompt>Which RFC defines TOTP?</prompt>
+    <acceptedAnswers>
+      <answer>RFC 6238</answer>
+    </acceptedAnswers>
+  </question>
+</questionBank>

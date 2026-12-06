@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Default ATLAS security rules. Validated against schemas/security-rules.xsd.
+     Admins can edit the live copy (stored in the database) from the Security Policy screen. -->
+<securityRules xmlns="urn:atlas:security-rules:1" version="1.0">
+  <session bindIp="true" bindUserAgent="true" idleSeconds="60" offlineSeconds="20"/>
+  <scoring flagThreshold="40" longTabSwitchMs="5000"/>
+  <events>
+    <event type="focus_loss"       severity="low"    weight="2"  message="Focus left the exam window. Stay on the exam."/>
+    <event type="tab_switch_short" severity="low"    weight="5"  message="Tab switching was detected."/>
+    <event type="tab_switch_long"  severity="medium" weight="15" message="You left the exam tab for more than 5 seconds. This was recorded."/>
+    <event type="fullscreen_exit"  severity="medium" weight="15" message="Fullscreen is required. Return to fullscreen now."/>
+    <event type="mouse_leave"      severity="low"    weight="1"  message="Mouse left the exam area."/>
+    <event type="context_menu"     severity="low"    weight="3"  message="Right-click is disabled during the exam."/>
+    <event type="alt_tab"          severity="medium" weight="10" message="Alt+Tab is not permitted."/>
+    <event type="copy"             severity="high"   weight="25" message="Copying is not permitted. This was recorded."/>
+    <event type="paste"            severity="high"   weight="25" message="Pasting is not permitted. This was recorded."/>
+    <event type="cut"              severity="high"   weight="25" message="Cutting is not permitted. This was recorded."/>
+    <event type="print_screen"     severity="high"   weight="25" message="Screen capture is not permitted. This was recorded."/>
+    <event type="devtools"         severity="high"   weight="30" message="Developer tools are not permitted. This was recorded."/>
+    <event type="ip_change"        severity="high"   weight="30" message="Your network address changed during the exam."/>
+  </events>
+</securityRules>

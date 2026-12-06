@@ -1,0 +1,23 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<examConfig xmlns="urn:atlas:exam-config:1" version="1.0">
+  <title>CS301 Midterm</title>
+  <instructions>Answer all questions. Stay in fullscreen.</instructions>
+  <schedule start="2026-06-01T08:00:00Z" end="2026-06-01T10:00:00Z"/>
+  <durationMinutes>60</durationMinutes>
+  <passingScore>60</passingScore>
+  <antiCheating maxTabSwitches="3" maxSuspicion="100" autoAction="submit"/>
+  <randomization shuffleQuestions="true" shuffleOptions="true"/>
+  <questions>
+    <question type="true_false" topic="Web" difficulty="easy" points="1">
+      <prompt>HTTPS protects data in transit.</prompt>
+      <trueFalse>true</trueFalse>
+    </question>
+    <question type="multiple_choice" topic="Web" difficulty="medium" points="1">
+      <prompt>Which control best prevents SQL injection?</prompt>
+      <options>
+        <option id="a">Client-side validation</option>
+        <option id="b" correct="true">Parameterized queries</option>
+      </options>
+    </question>
+  </questions>
+</examConfig>

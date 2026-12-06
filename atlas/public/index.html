@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in - ATLAS</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/classroom.css">
+</head>
+<body class="login-body">
+  <main class="login-wrap">
+    <div class="login-card">
+      <div class="login-logo" aria-hidden="true">A</div>
+      <h1>Sign in</h1>
+      <p class="muted">to continue to ATLAS Classroom</p>
+      <div id="msg" class="alert err hidden" role="alert"></div>
+      <form id="f">
+        <label for="id">Student ID or email</label>
+        <input id="id" autocomplete="username" required maxlength="200" autofocus>
+        <label for="pw">Password</label>
+        <input id="pw" type="password" autocomplete="current-password" required maxlength="200">
+        <div id="totpWrap" class="hidden">
+          <label for="totp">Authentication code</label>
+          <input id="totp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+        </div>
+        <div class="login-actions"><button type="submit" id="go">Sign in</button></div>
+      </form>
+      <p class="small muted">Students: use your Student ID and the password issued by your administrator. Professors and administrators: use your email.</p>
+    </div>
+  </main>
+  <script type="module" src="/js/login.js"></script>
+</body>
+</html>

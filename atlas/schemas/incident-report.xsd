@@ -1,0 +1,46 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="urn:atlas:incident-report:1"
+           targetNamespace="urn:atlas:incident-report:1" elementFormDefault="qualified">
+  <xs:element name="incidentReport">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="exam">
+          <xs:complexType>
+            <xs:attribute name="id" type="xs:integer" use="required"/>
+            <xs:attribute name="title" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="attempt" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="event" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="at" type="xs:dateTime" use="required"/>
+                      <xs:attribute name="type" type="xs:string" use="required"/>
+                      <xs:attribute name="severity" type="xs:string" use="required"/>
+                      <xs:attribute name="weight" type="xs:integer" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:string" use="required"/>
+            <xs:attribute name="studentNo" type="xs:string" use="required"/>
+            <xs:attribute name="studentName" type="xs:string" use="required"/>
+            <xs:attribute name="status" type="xs:string" use="required"/>
+            <xs:attribute name="suspicionScore" type="xs:integer" use="required"/>
+            <xs:attribute name="tabSwitches" type="xs:integer" use="required"/>
+            <xs:attribute name="ip" type="xs:string"/>
+            <xs:attribute name="userAgent" type="xs:string"/>
+            <xs:attribute name="startedAt" type="xs:dateTime"/>
+            <xs:attribute name="submittedAt" type="xs:dateTime"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="generatedAt" type="xs:dateTime" use="required"/>
+      <xs:attribute name="version" type="xs:string" fixed="1.0"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

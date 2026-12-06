@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="urn:atlas:security-rules:1"
+           targetNamespace="urn:atlas:security-rules:1" elementFormDefault="qualified">
+  <xs:simpleType name="Severity">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="low"/><xs:enumeration value="medium"/><xs:enumeration value="high"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="securityRules">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="session">
+          <xs:complexType>
+            <xs:attribute name="bindIp" type="xs:boolean" use="required"/>
+            <xs:attribute name="bindUserAgent" type="xs:boolean" use="required"/>
+            <xs:attribute name="idleSeconds" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="offlineSeconds" type="xs:positiveInteger" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="scoring">
+          <xs:complexType>
+            <xs:attribute name="flagThreshold" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="longTabSwitchMs" type="xs:positiveInteger" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="events">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="event" maxOccurs="50">
+                <xs:complexType>
+                  <xs:attribute name="type" use="required">
+                    <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[a-z_]{2,40}"/></xs:restriction></xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="severity" type="Severity" use="required"/>
+                  <xs:attribute name="weight" use="required">
+                    <xs:simpleType><xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="1000"/></xs:restriction></xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="message" type="xs:string" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:string" fixed="1.0"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -1,0 +1,29 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="urn:atlas:audit-log:1"
+           targetNamespace="urn:atlas:audit-log:1" elementFormDefault="qualified">
+  <xs:element name="auditLog">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="entry" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="id" type="xs:integer" use="required"/>
+                <xs:attribute name="at" type="xs:dateTime" use="required"/>
+                <xs:attribute name="actorId" type="xs:string"/>
+                <xs:attribute name="actorRole" type="xs:string"/>
+                <xs:attribute name="action" type="xs:string" use="required"/>
+                <xs:attribute name="entity" type="xs:string"/>
+                <xs:attribute name="entityId" type="xs:string"/>
+                <xs:attribute name="ip" type="xs:string"/>
+                <xs:attribute name="hash" type="xs:string" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="generatedAt" type="xs:dateTime" use="required"/>
+      <xs:attribute name="chainValid" type="xs:boolean" use="required"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

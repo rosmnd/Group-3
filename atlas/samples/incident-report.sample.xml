@@ -1,0 +1,9 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<incidentReport xmlns="urn:atlas:incident-report:1" version="1.0" generatedAt="2026-06-01T10:05:00Z">
+  <exam id="1" title="CS301 Midterm"/>
+  <attempt id="3f0c1c2e-0000-4000-8000-000000000001" studentNo="2024-0001" studentName="Juan Dela Cruz" status="submitted"
+           suspicionScore="45" tabSwitches="2" ip="203.0.113.10" userAgent="Mozilla/5.0" startedAt="2026-06-01T08:01:00Z" submittedAt="2026-06-01T08:50:00Z">
+    <event at="2026-06-01T08:20:11Z" type="tab_switch_long" severity="medium" weight="15">{"durationMs":9000}</event>
+    <event at="2026-06-01T08:31:40Z" type="copy" severity="high" weight="25">{}</event>
+  </attempt>
+</incidentReport>
