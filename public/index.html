@@ -3,31 +3,169 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in - ATLAS</title>
+  <meta name="description" content="A calm, secure examination experience built for clarity, fairness, and meaningful learning.">
+  <title>ATLAS — Fair Exams. At Last.</title>
   <link rel="stylesheet" href="/css/app.css">
   <link rel="stylesheet" href="/css/classroom.css">
+  <link rel="stylesheet" href="/css/marketing.css">
 </head>
-<body class="login-body">
-  <main class="login-wrap">
-    <div class="login-card">
-      <div class="login-logo" aria-hidden="true">A</div>
-      <h1>Sign in</h1>
-      <p class="muted">to continue to ATLAS Classroom</p>
-      <div id="msg" class="alert err hidden" role="alert"></div>
-      <form id="f">
-        <label for="id">Student ID or email</label>
-        <input id="id" autocomplete="username" required maxlength="200" autofocus>
-        <label for="pw">Password</label>
-        <input id="pw" type="password" autocomplete="current-password" required maxlength="200">
-        <div id="totpWrap" class="hidden">
-          <label for="totp">Authentication code</label>
-          <input id="totp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
-        </div>
-        <div class="login-actions"><button type="submit" id="go">Sign in</button></div>
-      </form>
-      <p class="small muted">Students: use your Student ID and the password issued by your administrator. Professors and administrators: use your email.</p>
+<body class="public-body landing-body">
+  <header class="site-header">
+    <a class="brand-lockup" href="/" aria-label="ATLAS home">
+      <img class="atlas-mark" src="/assets/atlas-logo.png" alt="">
+      <span>ATLAS</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="#capabilities">Features</a>
+      <a href="#workflow">How it works</a>
+      <a href="#privacy">Privacy</a>
+    </nav>
+    <div class="site-actions">
+      <span class="theme-slot" id="themeSlot"></span>
+      <a class="button button-quiet nav-sign-in" href="/login">Sign In</a>
     </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="hero-copy">
+        <p class="eyebrow">Fair Exams. At Last.</p>
+        <h1 id="heroTitle">A Smarter Way to Conduct Fair Examinations.</h1>
+        <p class="hero-intro">A calm, secure examination experience built for clarity, fairness, and meaningful learning.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="/login">Get Started</a>
+          <a class="button button-secondary" href="#capabilities">Explore Features</a>
+        </div>
+      </div>
+
+      <aside class="session-preview" aria-label="Illustrative examination overview">
+        <div class="preview-heading">
+          <div>
+            <p class="eyebrow">Examination overview</p>
+            <h2>Data Structures Midterm</h2>
+          </div>
+          <span class="status-label">Live session</span>
+        </div>
+        <p class="preview-meta">CS 201 <span>·</span> Section BSCS 2A <span>·</span> Illustrative session</p>
+        <div class="preview-stats" aria-label="32 enrolled, 24 in progress, 8 submitted">
+          <div><strong>32</strong><span>Enrolled</span></div>
+          <div><strong>24</strong><span>In progress</span></div>
+          <div><strong>08</strong><span>Submitted</span></div>
+        </div>
+        <div class="activity-heading"><strong>Activity feed</strong><span>Requires human review</span></div>
+        <ul class="activity-list">
+          <li><span class="activity-dot activity-ok"></span><span>Submission received</span><time>12:42</time></li>
+          <li><span class="activity-dot activity-warn"></span><span>Browser focus lost</span><time>12:39</time></li>
+          <li><span class="activity-dot activity-info"></span><span>Connection restored</span><time>12:35</time></li>
+        </ul>
+      </aside>
+    </section>
+
+    <section class="content-section" id="capabilities" aria-labelledby="capabilitiesTitle">
+      <div class="section-shell">
+        <p class="eyebrow">01 / Capabilities</p>
+        <h2 class="section-title" id="capabilitiesTitle">The ATLAS Examination Standard</h2>
+        <p class="section-intro">A better examination experience, from the first question to the final explanation.</p>
+        <div class="card-grid">
+          <article class="feature-card">
+            <p class="eyebrow">01</p>
+            <h3>Distraction-Free Assessment Space</h3>
+            <p>A calm, focused workspace gives every learner room to think clearly.</p>
+          </article>
+          <article class="feature-card">
+            <p class="eyebrow">02</p>
+            <h3>Fair &amp; Transparent Behavioral Context</h3>
+            <p>Objective session signals are reviewed by educators — never blind auto-penalties.</p>
+          </article>
+          <article class="feature-card">
+            <p class="eyebrow">03</p>
+            <h3>Dynamic Question Randomization</h3>
+            <p>Unique question and choice permutations uphold academic integrity.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="content-section section-tinted" id="workflow" aria-labelledby="workflowTitle">
+      <div class="section-shell">
+        <p class="eyebrow">02 / Workflow</p>
+        <h2 class="section-title" id="workflowTitle">How ATLAS Works</h2>
+        <div class="card-grid workflow-grid">
+          <article class="workflow-card">
+            <p class="eyebrow">Step 01</p>
+            <h3>Prepare</h3>
+            <p>Create your sections, build an assessment, and set the exam window.</p>
+          </article>
+          <article class="workflow-card">
+            <p class="eyebrow">Step 02</p>
+            <h3>Conduct</h3>
+            <p>Students join their class and take the exam during the scheduled window.</p>
+          </article>
+          <article class="workflow-card">
+            <p class="eyebrow">Step 03</p>
+            <h3>Review &amp; release</h3>
+            <p>Review submissions and browser events, then authorize results.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="content-section" aria-labelledby="pillarsTitle">
+      <div class="section-shell">
+        <p class="eyebrow">03 / Ethical architecture</p>
+        <h2 class="section-title" id="pillarsTitle">Core Pillars of Academic Integrity</h2>
+        <div class="card-grid">
+          <article class="feature-card">
+            <p class="eyebrow">Verified access</p>
+            <h3>Verified Class-Code Access</h3>
+            <p>Encrypted, instructor-issued class codes keep scheduled assessments accessible only to authorized learners.</p>
+          </article>
+          <article class="feature-card">
+            <p class="eyebrow">Reliable sessions</p>
+            <h3>Real-Time Session Resilience</h3>
+            <p>Continuous autosave, network recovery, and transparent browser focus awareness protect honest test-takers.</p>
+          </article>
+          <article class="feature-card">
+            <p class="eyebrow">Meaningful feedback</p>
+            <h3>Structured Assessment &amp; Immediate Clarity</h3>
+            <p>Multi-format assessments and post-release answer explanations turn examinations into useful learning feedback.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="content-section section-tinted" id="privacy" aria-labelledby="privacyTitle">
+      <div class="section-shell privacy-layout">
+        <div>
+          <p class="eyebrow">04 / Integrity &amp; privacy</p>
+          <h2 class="section-title" id="privacyTitle">Evidence, not assumptions.</h2>
+        </div>
+        <div class="privacy-copy">
+          <p>Detected browser activity is not proof of cheating. Professors review events in context before making academic decisions.</p>
+          <p>Access follows role permissions, and answer keys stay private until a professor authorizes release.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="closing-cta" aria-label="Get started with ATLAS">
+      <div class="section-shell closing-content">
+        <div>
+          <h2>Fair Exams. At Last.</h2>
+          <p>Bring clarity and confidence to every examination.</p>
+        </div>
+        <a class="button button-primary" href="/login">Get Started</a>
+      </div>
+    </section>
   </main>
-  <script type="module" src="/js/login.js"></script>
+
+  <footer class="site-footer">
+    <a class="brand-lockup" href="/" aria-label="ATLAS home">
+      <img class="atlas-mark" src="/assets/atlas-logo.png" alt="">
+      <span>ATLAS</span>
+    </a>
+    <p>© 2026 ATLAS <span>•</span> Fair Exams. At Last.</p>
+    <a href="#privacy">Privacy</a>
+  </footer>
+  <script type="module" src="/js/landing.js"></script>
 </body>
 </html>

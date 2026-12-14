@@ -31,7 +31,7 @@ function buildApp() {
   app.use('/api/student', require('./src/routes/student'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
-  app.get('/login.html', (req, res) => res.redirect('/'));
+  app.get('/login.html', (req, res) => res.redirect('/login'));
   app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: config.isProd ? '1h' : 0 }));
 
   // eslint-disable-next-line no-unused-vars

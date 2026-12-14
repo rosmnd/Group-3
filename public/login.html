@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Secure institutional sign-in for ATLAS examination workspaces.">
+  <title>Sign in to ATLAS</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/classroom.css">
+  <link rel="stylesheet" href="/css/marketing.css">
+</head>
+<body class="public-body login-body">
+  <header class="access-nav">
+    <a class="icon-control" href="/" aria-label="Return to landing" title="Return to landing">←</a>
+    <span class="theme-slot" id="themeSlot"></span>
+  </header>
+  <main class="login-layout">
+    <section class="login-brand" aria-label="ATLAS">
+      <img class="login-emblem atlas-mark" src="/assets/atlas-logo.png" alt="">
+      <h1>Fair Exams.<br>At Last.</h1>
+      <p class="login-welcome">Welcome back. One secure sign-in connects you to your institutional workspace.</p>
+    </section>
+
+    <section class="login-form-panel" aria-labelledby="loginTitle">
+      <p class="eyebrow">Institutional access</p>
+      <h2 id="loginTitle">Sign in to ATLAS</h2>
+      <p class="login-description">Sign in with your institutional ATLAS credentials. You will be automatically directed to your assigned portal.</p>
+      <div id="msg" class="login-message hidden" role="alert" aria-live="assertive"></div>
+      <form id="f" class="auth-form">
+        <div class="login-field">
+          <label for="id">Email or Institutional ID</label>
+          <input id="id" name="username" type="text" autocomplete="username" placeholder="Enter your email or institutional ID" required maxlength="200">
+        </div>
+        <div class="login-field">
+          <label for="pw">Password</label>
+          <div class="password-field">
+            <input id="pw" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required maxlength="200">
+            <button type="button" class="password-toggle" id="passwordToggle" aria-label="Show password" aria-pressed="false">
+              <img class="eye-icon eye-dark" src="/assets/atlas-eye-dark.svg" alt="">
+              <img class="eye-icon eye-light" src="/assets/atlas-eye-light.svg" alt="">
+            </button>
+          </div>
+        </div>
+        <div id="totpWrap" class="login-field hidden">
+          <label for="totp">Authentication code</label>
+          <input id="totp" name="totp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+        </div>
+        <div class="login-options">
+          <label class="remember-option" for="remember">
+            <input id="remember" type="checkbox">
+            <span>Remember ID on this device</span>
+          </label>
+          <button type="button" class="text-button" id="forgotPassword">Forgot Password?</button>
+        </div>
+        <button type="submit" class="button button-primary sign-in-submit" id="go">Sign In</button>
+      </form>
+      <p class="login-note">Your credentials are used only to authenticate your institutional account.</p>
+    </section>
+  </main>
+
+  <dialog class="recovery-dialog" id="recoveryDialog" aria-labelledby="recoveryTitle">
+    <form method="dialog">
+      <p class="eyebrow">Account recovery</p>
+      <h2 id="recoveryTitle">Need help signing in?</h2>
+      <p>Password resets are managed by your institution. Contact your administrator for help restoring access.</p>
+      <button class="button button-primary" type="submit">Close</button>
+    </form>
+  </dialog>
+  <script type="module" src="/js/login.js"></script>
+</body>
+</html>

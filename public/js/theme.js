@@ -18,27 +18,18 @@ export function createThemeToggle() {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'theme-toggle';
-  button.setAttribute('role', 'switch');
 
+  const icon = document.createElement('span');
+  icon.className = 'theme-toggle-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  button.append(icon);
   const update = () => {
-    const dark = document.documentElement.dataset.theme !== 'light';
-    button.setAttribute('aria-checked', dark ? 'true' : 'false');
-    button.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
-    button.title = dark ? 'Light theme' : 'Dark theme';
+    const light = document.documentElement.dataset.theme === 'light';
+    button.setAttribute('aria-pressed', light ? 'true' : 'false');
+    button.setAttribute('aria-label', light ? 'Switch to dark theme' : 'Switch to light theme');
+    button.title = light ? 'Switch to dark theme' : 'Switch to light theme';
+    icon.textContent = light ? '☾' : '☼';
   };
-
-  const sun = document.createElement('span');
-  sun.className = 'theme-toggle-icon';
-  sun.textContent = '☀';
-  const track = document.createElement('span');
-  track.className = 'theme-toggle-track';
-  const thumb = document.createElement('span');
-  thumb.className = 'theme-toggle-thumb';
-  track.append(thumb);
-  const moon = document.createElement('span');
-  moon.className = 'theme-toggle-icon';
-  moon.textContent = '☾';
-  button.append(sun, track, moon);
 
   button.addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');

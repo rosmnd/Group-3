@@ -17,9 +17,19 @@ let offlineEvents = [];
 let timerEl, saveEl, warnEl;
 let monitoring = false;
 let finished = false;
+let markedForReview = new Set();
+let lastSavedAt = Date.now();
 
 const cacheKey = () => `atlas:${S.student.studentNo}:${S.exam.title}`;
+const reviewKey = () => `${cacheKey()}:review`;
 const nextSeq = () => (lastSeq = Math.max(lastSeq + 1, Date.now()));
+
+function setSaveStatus(message, state = 'connected') {
+  if (!saveEl) return;
+  saveEl.dataset.state = state;
+  const label = state === 'offline' ? '⚠ Offline' : state === 'saving' ? '↻ Saving' : '✓ Connected';
+  saveEl.textContent = `${label} · ${message}`;
+}
 
 // ---------------- boot ----------------
 async function load() {
@@ -86,6 +96,7 @@ function viewDone() {
   stopMonitoring();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   localStorage.removeItem(cacheKey());
+  localStorage.removeItem(reviewKey());
   const why = {
     time_expired: 'Time ran out and your answers were submitted automatically.',
     max_tab_switches_exceeded: 'Your exam was submitted automatically because the tab-switch limit was exceeded.',
@@ -104,42 +115,113 @@ function viewExam() {
     const c = JSON.parse(localStorage.getItem(cacheKey()) || '{}');
     for (const [q, d] of Object.entries(c)) if (answers[q] == null && d.v != null) { answers[q] = d.v; dirty[q] = d; }
   } catch { /* ignore */ }
+  try {
+    const savedReview = JSON.parse(localStorage.getItem(reviewKey()) || '[]');
+    markedForReview = new Set(Array.isArray(savedReview) ? savedReview.filter((id) => S.questions.some((q) => String(q.id) === id)) : []);
+  } catch { markedForReview = new Set(); }
   deadline = performance.now() + S.remainingMs;
   timerEl = h('span', { class: 'timer' }, fmtMs(S.remainingMs));
-  saveEl = h('span', { class: 'save-state' }, 'Saved');
+  saveEl = h('div', { class: 'exam-save-status', role: 'status' });
+  lastSavedAt = Date.now();
+  const hasPendingAnswers = Object.keys(dirty).length > 0;
+  const savedAt = new Date(lastSavedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  setSaveStatus(hasPendingAnswers ? 'Syncing unsaved answers…' : `All answers saved at ${savedAt}`,
+    navigator.onLine ? (hasPendingAnswers ? 'saving' : 'connected') : 'offline');
   warnEl = h('div', { class: 'warnbar hidden', role: 'alert' });
-  const stage = h('div', { id: 'stage' }), pal = h('div', { class: 'palette' });
-  const submit = h('button', { class: 'danger block', type: 'button', on: { click: confirmSubmit } }, 'Submit exam');
+  const stage = h('div', { id: 'stage', class: 'exam-question-content' });
+  const pal = h('div', { class: 'palette exam-question-grid' });
+  const answeredCount = h('span', { class: 'exam-answered-count' });
+  const submit = h('button', { class: 'exam-submit-button', type: 'button', on: { click: confirmSubmit } }, 'Submit Examination');
 
   mount(app,
-    h('div', { class: 'exam-top' }, h('strong', {}, S.exam.title), h('span', { class: 'grow' }), createThemeToggle(), saveEl,
-      h('span', { id: 'sus', class: 'small' }), timerEl),
+    h('header', { class: 'exam-workspace-header' },
+      h('div', { class: 'exam-brand' },
+        h('img', { class: 'exam-brand-mark', src: '/assets/atlas-logo.png', alt: '', 'aria-hidden': 'true' }),
+        h('span', { class: 'exam-brand-name' }, 'ATLAS')),
+      h('div', { class: 'exam-breadcrumb' }, 'ATLAS  /  Secure examination'),
+      h('span', { class: 'grow' }),
+      createThemeToggle()),
     warnEl,
-    h('div', { class: 'exam-body' }, h('div', { class: 'card' }, stage),
-      h('div', {}, h('div', { class: 'card' }, h('h3', {}, 'Questions'), pal), submit)));
+    h('main', { class: 'exam-workspace' },
+      h('section', { class: 'exam-identity-row', 'aria-label': 'Exam information' },
+        h('div', { class: 'exam-identity' },
+          h('h1', {}, S.exam.title),
+          h('p', {}, `${S.student.fullName} · Student ID ${S.student.studentNo}`)),
+        h('div', { class: 'exam-countdown' },
+          h('span', { class: 'exam-countdown-label' }, 'TIME REMAINING'),
+          timerEl)),
+      h('div', { class: 'exam-status-row' },
+        saveEl,
+        h('span', { id: 'sus', class: 'exam-sus-status' })),
+      h('p', { class: 'exam-guidance' }, 'Keep this assessment in the foreground. Connection interruptions can be reviewed in context and do not automatically affect your score.'),
+      h('div', { class: 'exam-workspace-grid' },
+        h('aside', { class: 'exam-navigator card', 'aria-label': 'Question navigator' },
+          h('h2', {}, 'Question navigator'),
+          answeredCount,
+          pal,
+          h('div', { class: 'exam-legend' },
+            h('span', {}, '✓ Answered'),
+            h('span', {}, '□ Unanswered'),
+            h('span', {}, '⚑ Marked for review'))),
+        h('section', { class: 'exam-question-card card', 'aria-label': 'Current question' }, stage)),
+      h('div', { class: 'exam-footer' }, submit)));
 
   window.renderQ = () => {
     const q = S.questions[cur];
-    const opts = q.options.map((o) => h('label', { class: `opt ${answers[q.id] === o.id ? 'sel' : ''}` },
-      h('input', { type: 'radio', name: 'q' + q.id, value: o.id, checked: answers[q.id] === o.id, on: { change: () => setAnswer(q.id, o.id) } }), h('span', {}, o.text)));
+    const typeLabel = { multiple_choice: 'Multiple choice', true_false: 'True or false', identification: 'Identification', short_answer: 'Short answer' }[q.type] || 'Question';
+    const opts = q.options.map((o) => h('label', { class: `opt exam-option ${answers[q.id] === o.id ? 'sel' : ''}` },
+      h('input', { type: 'radio', name: 'q' + q.id, value: o.id, checked: answers[q.id] === o.id, on: { change: () => setAnswer(q.id, o.id) } }),
+      h('span', {}, o.text)));
     const text = q.type === 'short_answer'
-      ? h('textarea', { rows: 4, maxlength: 2000, on: { input: (e) => setAnswer(q.id, e.target.value, true) } }, answers[q.id] || '')
-      : h('input', { type: 'text', maxlength: 500, autocomplete: 'off', value: answers[q.id] || '', on: { input: (e) => setAnswer(q.id, e.target.value, true) } });
+      ? h('textarea', { class: 'exam-text-answer', rows: 4, maxlength: 2000, on: { input: (e) => setAnswer(q.id, e.target.value, true) } }, answers[q.id] || '')
+      : h('input', { class: 'exam-text-answer', type: 'text', maxlength: 500, autocomplete: 'off', value: answers[q.id] || '', on: { input: (e) => setAnswer(q.id, e.target.value, true) } });
+    const isMarked = markedForReview.has(String(q.id));
+    const answered = S.questions.filter((item) => Boolean(answers[item.id])).length;
+    answeredCount.textContent = `${answered} / ${S.questions.length} answered`;
     mount(stage,
-      h('div', { class: 'row small muted' }, `Question ${cur + 1} of ${S.questions.length}`, h('span', { class: 'grow' }), `${q.points} pt`),
+      h('div', { class: 'exam-question-type' }, `Question ${String(cur + 1).padStart(2, '0')} · ${typeLabel}`),
       h('div', { class: 'qtext' }, q.prompt),
+      h('p', { class: 'exam-question-hint' },
+        q.type === 'identification' || q.type === 'short_answer' ? 'Enter your response.' : 'Choose one answer.',
+        ` · ${q.points} ${Number(q.points) === 1 ? 'point' : 'points'}`),
       q.type === 'identification' || q.type === 'short_answer' ? text : opts,
-      h('div', { class: 'row gap' },
-        h('button', { class: 'secondary', type: 'button', disabled: cur === 0, on: { click: () => { cur--; window.renderQ(); } } }, 'Previous'),
-        h('button', { type: 'button', disabled: cur === S.questions.length - 1, on: { click: () => { cur++; window.renderQ(); } } }, 'Next')));
-    mount(pal, S.questions.map((x, i) => h('button', {
-      type: 'button', class: `${answers[x.id] ? 'done' : ''} ${i === cur ? 'cur' : ''}`, on: { click: () => { cur = i; window.renderQ(); } },
-    }, String(i + 1))));
+      h('div', { class: 'exam-question-actions' },
+        h('button', {
+          class: `secondary exam-review-button ${isMarked ? 'is-marked' : ''}`,
+          type: 'button',
+          'aria-pressed': isMarked ? 'true' : 'false',
+          on: { click: () => {
+            if (isMarked) markedForReview.delete(String(q.id));
+            else markedForReview.add(String(q.id));
+            try { localStorage.setItem(reviewKey(), JSON.stringify([...markedForReview])); } catch { /* storage may be unavailable */ }
+            window.renderQ();
+          } },
+        }, `${isMarked ? '⚑ Remove review mark' : '⚑ Mark for review'}`),
+        h('button', {
+          class: 'secondary exam-next-button',
+          type: 'button',
+          disabled: cur === S.questions.length - 1,
+          on: { click: () => { cur++; window.renderQ(); } },
+        }, 'Next question')));
+    mount(pal, S.questions.map((x, i) => {
+      const isAnswered = Boolean(answers[x.id]);
+      const marked = markedForReview.has(String(x.id));
+      const classes = ['exam-question-number', isAnswered ? 'done' : '', i === cur ? 'cur' : '', marked ? 'marked' : ''].filter(Boolean).join(' ');
+      const state = `${isAnswered ? 'answered' : 'unanswered'}${marked ? ', marked for review' : ''}`;
+      return h('button', {
+        type: 'button',
+        class: classes,
+        'aria-label': `Question ${i + 1}, ${state}`,
+        'aria-current': i === cur ? 'step' : false,
+        on: { click: () => { cur = i; window.renderQ(); } },
+      }, String(i + 1).padStart(2, '0'));
+    }));
   };
   cur = Math.min(cur, S.questions.length - 1);
   window.renderQ();
   updateSus(S.suspicion, S.tabSwitches);
   startMonitoring();
+  if (hasPendingAnswers) flush();
 }
 
 function updateSus(score, tabs) {
@@ -153,7 +235,7 @@ function setAnswer(qid, v, debounce = false) {
   answers[qid] = v === '' ? null : v;
   dirty[qid] = { v: answers[qid], seq: nextSeq() };
   persistLocal();
-  saveEl.textContent = 'Saving...';
+  setSaveStatus('Saving answers…', 'saving');
   active = true;
   if (!debounce) { window.renderQ(); flush(); }
   else { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 600); }
@@ -163,7 +245,11 @@ const persistLocal = () => { try { localStorage.setItem(cacheKey(), JSON.stringi
 async function flush() {
   if (saving || finished) return;
   const items = Object.entries(dirty).map(([q, d]) => ({ q: Number(q), v: d.v == null ? null : String(d.v), seq: d.seq }));
-  if (!items.length) { saveEl.textContent = 'Saved'; return; }
+  if (!items.length) {
+    setSaveStatus(`All answers saved at ${new Date(lastSavedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`,
+      navigator.onLine ? 'connected' : 'offline');
+    return;
+  }
   saving = true;
   try {
     const sent = { ...dirty };
@@ -171,10 +257,14 @@ async function flush() {
     for (const [q, d] of Object.entries(sent)) if (dirty[q] && dirty[q].seq === d.seq) delete dirty[q];
     persistLocal();
     syncClock(r.remainingMs);
-    saveEl.textContent = Object.keys(dirty).length ? 'Saving...' : 'All answers saved';
+    if (Object.keys(dirty).length) setSaveStatus('Saving answers…', 'saving');
+    else {
+      lastSavedAt = Date.now();
+      setSaveStatus(`All answers saved at ${new Date(lastSavedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
+    }
   } catch (e) {
     if (e.status === 409) { await refreshStatus(); }
-    else saveEl.textContent = 'Offline: answers kept on this device, will retry';
+    else setSaveStatus('Answers kept on this device and will retry', 'offline');
   } finally { saving = false; }
 }
 setInterval(flush, 5000);

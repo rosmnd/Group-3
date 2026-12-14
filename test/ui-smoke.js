@@ -32,17 +32,53 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     page.on('pageerror', (e) => problems.push(`${tag} pageerror: ${e.message}`));
   };
   const login = async (page, id, pw) => {
-    await page.goto(base + '/');
+    await page.goto(base + '/login');
     await page.type('#id', id); await page.type('#pw', pw); await page.click('#go');
   };
   try {
-    // ---- Login screen is the entry point ----
+    // ---- Public landing and unified login ----
     const anon = await fresh('anon');
     await anon.goto(base + '/');
+    await anon.waitForSelector('.hero');
+    await anon.waitForFunction(() => [...document.querySelectorAll('.atlas-mark')].every((img) => img.complete && img.naturalWidth > 0));
+    ok(await anon.$('#f') === null, 'public landing is separate from the sign-in form');
+    ok(await anon.$eval('.site-header .atlas-mark', (img) => img.getAttribute('src') === '/assets/atlas-logo.png'), 'supplied globe logo is used in public branding');
+    ok(await anon.$eval('.site-header .atlas-mark', (img) => getComputedStyle(img).filter.includes('invert(1)')), 'logo remains visible on the dark landing background');
+    ok(await anon.$eval('#capabilities', (el) => el.innerText.includes('The ATLAS Examination Standard')), 'landing includes the examination standard');
+    ok(await anon.$eval('#workflow', (el) => el.innerText.includes('How ATLAS Works')), 'landing workflow navigation target renders');
+    ok(await anon.$eval('#privacy', (el) => el.innerText.includes('Evidence, not assumptions.')), 'landing privacy section renders');
+    ok((await anon.$eval(':root', (el) => el.dataset.theme)) === 'dark', 'dark theme is the default');
+    await anon.click('.theme-toggle');
+    ok((await anon.$eval(':root', (el) => el.dataset.theme)) === 'light', 'landing theme control switches to light');
+    ok((await anon.$eval('.site-header .atlas-mark', (img) => getComputedStyle(img).filter)) === 'none', 'logo uses its original dark artwork on light backgrounds');
+    await anon.reload();
+    ok((await anon.$eval(':root', (el) => el.dataset.theme)) === 'light', 'landing theme preference persists across reload');
+    await anon.setViewport({ width: 390, height: 844 });
+    ok(await anon.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'landing fits a 390px mobile viewport');
+    await anon.click('.nav-sign-in');
     await anon.waitForSelector('#f');
-    ok(!(await anon.evaluate(() => document.body.innerText.toLowerCase().includes('exam code'))), 'no "exam code" start screen');
-    await login(anon, '2024-0002', 'wrong-password');
+    ok(anon.url().endsWith('/login'), 'landing sign-in link opens the unified login');
+    ok(await anon.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'login fits a 390px mobile viewport');
+    ok(await anon.evaluate(() => getComputedStyle(document.querySelector('#id')).backgroundColor === 'rgb(238, 241, 246)'), 'login fields use the selected light-theme surface');
+    ok(await anon.evaluate(() => [...document.querySelectorAll('.icon-control, .theme-toggle, #passwordToggle, #forgotPassword, .remember-option, .sign-in-submit')].every((el) => el.getBoundingClientRect().height >= 44)), 'login controls meet the 44px touch-target minimum');
+    await anon.click('#passwordToggle');
+    ok((await anon.$eval('#pw', (el) => el.type)) === 'text', 'password visibility control reveals the password');
+    await anon.click('#passwordToggle');
+    ok((await anon.$eval('#pw', (el) => el.type)) === 'password', 'password visibility control hides the password');
+    await anon.click('#forgotPassword');
+    ok(await anon.$eval('#recoveryDialog', (el) => el.open), 'forgot-password control explains the available recovery path');
+    await anon.click('.recovery-dialog button');
+    ok(!(await anon.$eval('#recoveryDialog', (el) => el.open)), 'recovery dialog can be dismissed');
+    await anon.goto(base + '/login.html');
+    await anon.waitForSelector('#f');
+    ok(anon.url().endsWith('/login'), 'legacy login.html route redirects to unified login');
+    await anon.setViewport({ width: 1280, height: 800 });
+    await anon.type('#id', '2024-0002');
+    await anon.type('#pw', 'wrong-password');
+    await anon.click('#remember');
+    await anon.click('#go');
     await hasText(anon, 'Incorrect student ID or password');
+    ok(await anon.evaluate(() => localStorage.getItem('atlas-login-id') === '2024-0002'), 'remember-me stores only the institutional identifier');
     ok(true, 'bad student login shows an error');
 
     // ---- Admin ----
@@ -154,12 +190,28 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     await hasText(stu, 'Do not leave fullscreen');
     await hasText(stu, 'Deadline');
     ok(true, 'exam details show deadline and instructions');
+    await stu.evaluate(() => localStorage.setItem('atlas-theme', 'light'));
     await clickText(stu, '.work-card button', 'Start exam');
     await stu.waitForFunction(() => location.pathname === '/exam.html');
     await hasText(stu, 'Exam rules');
     await stu.evaluate(() => { [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Begin exam')).click(); });
     await stu.waitForSelector('.qtext');
+    ok(await stu.$eval('.exam-brand-mark', (img) => img.getAttribute('src') === '/assets/atlas-logo.png' && img.complete && img.naturalWidth > 0), 'secure exam header uses the supplied globe logo');
+    ok((await stu.$$eval('.exam-question-number', (n) => n.length)) === 10, 'exam has a numbered question navigator');
+    ok((await stu.$eval('#sus', (el) => el.textContent)).includes('tab switches'), 'monitoring status remains visible');
+    await sleep(6500);
     await stu.screenshot({ path: 'test/screens-exam.png' });
+    await stu.click('.exam-review-button');
+    ok(await stu.$eval('.exam-review-button', (b) => b.getAttribute('aria-pressed') === 'true'), 'current question can be marked for review');
+    await stu.click('.exam-question-number:nth-child(2)');
+    await hasText(stu, 'Question 02');
+    await stu.click('.exam-question-number:nth-child(1)');
+    ok((await stu.$eval('.exam-review-button', (b) => b.textContent)).includes('Remove review mark'), 'review mark persists while navigating');
+    ok((await stu.$eval(':root', (el) => el.dataset.theme)) === 'light', 'exam respects the selected light palette');
+    await stu.click('.theme-toggle');
+    ok((await stu.$eval(':root', (el) => el.dataset.theme)) === 'dark', 'exam theme switch changes to dark palette');
+    await stu.click('.theme-toggle');
+    ok((await stu.$eval(':root', (el) => el.dataset.theme)) === 'light', 'exam theme switch returns to light palette');
     ok(true, 'exam started');
     await stu.evaluate(() => document.querySelectorAll('.lock-overlay').forEach((e) => e.remove())); // headless cannot enter fullscreen
     ok(!(await stu.evaluate(() => document.documentElement.outerHTML.includes('"answer"'))), 'no answer key in DOM');
@@ -175,7 +227,7 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     ok(true, 'professor live ticker received the copy event over WebSocket');
 
     await stu.bringToFront();
-    await stu.evaluate(() => { [...document.querySelectorAll('button')].find((b) => b.textContent === 'Submit exam').click(); });
+    await stu.evaluate(() => { [...document.querySelectorAll('button')].find((b) => b.textContent === 'Submit Examination').click(); });
     await stu.waitForSelector('.modal .danger');
     await stu.click('.modal .danger');
     await hasText(stu, 'Exam submitted');
