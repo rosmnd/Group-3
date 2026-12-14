@@ -1,4 +1,8 @@
 import { api, $ } from './common.js';
+import { initTheme, createThemeToggle } from './theme.js';
+
+initTheme();
+document.body.append(createThemeToggle());
 
 const msg = $('#msg');
 const show = (t) => { msg.textContent = t; msg.classList.remove('hidden'); };

@@ -3,6 +3,9 @@
 import { h, api, get, post, del, setCsrf, mount, toast, fail, formModal, confirmBox, $ } from './common.js';
 import { icon } from './icons.js';
 import { avatar, colorOf, letterAvatar } from './ui.js';
+import { initTheme, createThemeToggle } from './theme.js';
+
+initTheme();
 
 const app = $('#app');
 let me = null, classes = [], work = [];
@@ -41,6 +44,7 @@ function buildShell() {
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Main menu', on: { click: () => { sideOpen = !sideOpen; els.side.classList.toggle('collapsed', !sideOpen); } } }, icon('menu')),
       h('a', { class: 'cr-brand', href: '#/' }, h('span', { class: 'cr-logo' }, 'A'), h('span', {}, 'Classroom')),
       els.crumb, h('div', { class: 'top-spacer' }),
+      createThemeToggle(),
       h('button', { class: 'icon-btn', type: 'button', title: 'Join class', 'aria-label': 'Join class', on: { click: joinDialog } }, icon('add')),
       h('div', { class: 'menu-wrap' },
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Account', on: { click: (e) => { e.stopPropagation(); els.menu.classList.toggle('hidden'); } } }, avatar(me.fullName, 34)),

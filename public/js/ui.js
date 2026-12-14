@@ -2,7 +2,7 @@
 import { h } from './common.js';
 import { icon } from './icons.js';
 
-export const PALETTE = ['#1967d2', '#188038', '#e37400', '#a142f4', '#d93025', '#007b83', '#c2185b', '#5f6368', '#3367d6', '#0b8043'];
+export const PALETTE = ['#58a6ff', '#1e5aa8', '#57c7d9', '#315c93', '#77aef4', '#0d3d75', '#7bd3df', '#234e7a', '#3e82c4', '#0f4c81'];
 export const colorOf = (id) => PALETTE[Number(id) % PALETTE.length];
 const hashStr = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 

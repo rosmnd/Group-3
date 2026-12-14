@@ -1,5 +1,8 @@
 // Student exam client: fullscreen lock, telemetry, autosave with offline cache, server-synced timer.
 import { h, api, setCsrf, mount, fmtMs, $ } from './common.js';
+import { initTheme, createThemeToggle } from './theme.js';
+
+initTheme();
 
 const app = $('#app');
 let S = null;               // server state
@@ -109,7 +112,7 @@ function viewExam() {
   const submit = h('button', { class: 'danger block', type: 'button', on: { click: confirmSubmit } }, 'Submit exam');
 
   mount(app,
-    h('div', { class: 'exam-top' }, h('strong', {}, S.exam.title), h('span', { class: 'grow' }), saveEl,
+    h('div', { class: 'exam-top' }, h('strong', {}, S.exam.title), h('span', { class: 'grow' }), createThemeToggle(), saveEl,
       h('span', { id: 'sus', class: 'small' }), timerEl),
     warnEl,
     h('div', { class: 'exam-body' }, h('div', { class: 'card' }, stage),

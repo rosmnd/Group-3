@@ -5,6 +5,9 @@ import { avatar, letterAvatar } from './ui.js';
 import { adminViews } from './admin-views.js';
 import { profViews } from './prof-views.js';
 import * as teach from './teach-views.js';
+import { initTheme, createThemeToggle } from './theme.js';
+
+initTheme();
 
 const app = $('#app');
 let me, content, side, menu, crumbEl;
@@ -101,6 +104,7 @@ async function boot() {
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Main menu', on: { click: () => { sideOpen = !sideOpen; side.classList.toggle('collapsed', !sideOpen); } } }, icon('menu')),
       h('a', { class: 'cr-brand', href: '#/' }, h('span', { class: 'cr-logo' }, 'A'), h('span', {}, 'ATLAS'), h('span', { class: 'role-chip' }, ROLE[me.role])),
       crumbEl, h('div', { class: 'top-spacer' }),
+      createThemeToggle(),
       h('button', { class: 'icon-btn', type: 'button', title: 'Create exam', 'aria-label': 'Create exam', on: { click: () => {
         const parts = (location.hash || '').split('/').slice(1); // preset the current class when inside one
         location.hash = parts[0] === 'c' && parts[1] ? `#/exam/new/${parts[1]}` : '#/exam/new';

@@ -12,13 +12,17 @@ function secret(name) {
   return crypto.createHash('sha256').update(`dev-${name}`).digest('hex');
 }
 
-if (isProd && !env.DATABASE_URL) throw new Error('DATABASE_URL (PostgreSQL) is required in production');
+const rawDatabaseUrl = env.DATABASE_URL || '';
+const databaseUrl = rawDatabaseUrl.includes('USER:PASSWORD@HOST/DBNAME')
+  ? ''
+  : rawDatabaseUrl;
+if (isProd && !databaseUrl) throw new Error('DATABASE_URL (PostgreSQL) is required in production');
 
 module.exports = {
   isProd,
   port: env.PORT === undefined ? 3000 : Number(env.PORT),
   appUrl: env.APP_URL || `http://localhost:${env.PORT || 3000}`,
-  databaseUrl: env.DATABASE_URL || '',
+  databaseUrl,
   pgliteDir: env.PGLITE_DIR || './data/pglite',
   jwtSecret: secret('JWT_SECRET'),
   dataKey: crypto.createHash('sha256').update(secret('DATA_ENCRYPTION_KEY')).digest(), // 32 bytes
