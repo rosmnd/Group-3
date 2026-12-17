@@ -456,6 +456,21 @@ test('Milestone 1: academic year filtering', async () => {
   assert.ok(exams.json.every((e) => e.academic_year === '2025-2026' && e.section_id === 1));
 });
 
+test('Professor can create courses but admins retain the course API boundary', async () => {
+  const p = await prof();
+  const created = await p.post('/api/professor/courses', { code: 'IT 110', title: 'Operating Systems' });
+  assert.equal(created.status, 201, created.text);
+  assert.ok(Number.isInteger(created.json.id));
+  assert.equal(created.json.code, 'IT 110');
+  assert.equal(created.json.title, 'Operating Systems');
+  assert.ok((await p.get('/api/professor/courses')).json.some((course) => course.id === created.json.id));
+  assert.equal((await p.post('/api/professor/courses', { code: 'it 110', title: 'Duplicate course' })).status, 409);
+  assert.equal((await p.post('/api/professor/courses', { code: '', title: 'Invalid course' })).status, 400);
+
+  const a = await admin();
+  assert.equal((await a.post('/api/professor/courses', { code: 'IT 111', title: 'Networks' })).status, 403);
+});
+
 test('Professor: add section creates an assigned class section', async () => {
   const p = await prof();
   const term = await db.one("SELECT id FROM terms WHERE academic_year='2025-2026' LIMIT 1");

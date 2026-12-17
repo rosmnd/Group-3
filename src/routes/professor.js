@@ -155,6 +155,21 @@ router.get('/terms', wrap(async (req, res) => res.json(await db.query(
 router.get('/courses', wrap(async (req, res) => res.json(await db.query(
   'SELECT id,code,title FROM courses ORDER BY code,title'))));
 
+router.post('/courses', requireRole('professor'), wrap(async (req, res) => {
+  const b = parse(z.object({
+    code: z.string().trim().min(1).max(20),
+    title: z.string().trim().min(1).max(120),
+  }), req.body);
+  if (await db.one('SELECT 1 FROM courses WHERE lower(code)=lower($1)', [b.code])) {
+    throw conflict('A course with this code already exists');
+  }
+  const row = (await db.query(
+    'INSERT INTO courses(code,title) VALUES ($1,$2) RETURNING id,code,title',
+    [b.code, b.title]))[0];
+  await act(req, 'course.create', 'course', row.id, b);
+  res.status(201).json(row);
+}));
+
 router.post('/sections', wrap(async (req, res) => {
   const b = parse(z.object({
    term_id: z.number().int(),

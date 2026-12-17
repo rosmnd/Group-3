@@ -1,5 +1,5 @@
 // Staff console. Professors get the Classroom-style teacher view; admins get the admin menu plus the same class pages.
-import { h, get, post, setCsrf, mount, fail, $, modal } from './common.js';
+import { h, get, post, setCsrf, mount, fail, $, modal, toast, formModal } from './common.js';
 import { icon } from './icons.js';
 import { avatar, letterAvatar } from './ui.js';
 import { adminViews } from './admin-views.js';
@@ -11,6 +11,7 @@ initTheme();
 
 const app = $('#app');
 let me, content, side, menu, crumbEl;
+let quickCreateRoot, quickCreateButton, quickCreateMenu;
 let sections = [];
 let sideOpen = window.innerWidth > 900, teachingOpen = true, allExamsOpen = true;
 const ROLE = { admin: 'Administrator', professor: 'Professor' };
@@ -144,6 +145,58 @@ async function openCreateExam(presetSection) {
   } catch (e) { fail(e); }
 }
 
+function setQuickCreateOpen(open, restoreFocus = false) {
+  if (!quickCreateMenu) return;
+  quickCreateMenu.classList.toggle('open', open);
+  quickCreateMenu.setAttribute('aria-hidden', String(!open));
+  quickCreateButton.setAttribute('aria-expanded', String(open));
+  quickCreateButton.classList.toggle('open', open);
+  if (open) quickCreateMenu.querySelector('button')?.focus();
+  else if (restoreFocus) quickCreateButton.focus();
+}
+
+function quickCreateItem(key, label, iconName, action) {
+  return h('button', {
+    class: 'quick-create-item',
+    type: 'button',
+    role: 'menuitem',
+    'data-action': key,
+    on: { click: () => { setQuickCreateOpen(false, true); action(); } },
+  }, icon(iconName, 20), h('span', {}, label));
+}
+
+function buildQuickCreate() {
+  quickCreateMenu = h('div', {
+    class: 'quick-create-menu',
+    id: 'professorQuickCreateMenu',
+    role: 'menu',
+    'aria-label': 'Create',
+    'aria-hidden': 'true',
+  },
+  quickCreateItem('exam', 'Create exam', 'exam', () => { openCreateExam().catch(fail); }),
+  quickCreateItem('course', 'Add course', 'school', () => {
+    formModal('Add course', [
+      { name: 'code', label: 'Course code', required: true, placeholder: 'Example: IT 108' },
+      { name: 'title', label: 'Course title', required: true, placeholder: 'Example: Information Assurance and Security' },
+    ], {}, async (values) => {
+      await post('/api/professor/courses', values);
+      toast('Course added', 'ok');
+    }, { submitLabel: 'Add course' });
+  }),
+  quickCreateItem('section', 'Add section', 'folder', () => { teach.addSection(() => { render(); }); }));
+  quickCreateButton = h('button', {
+    class: 'quick-create-trigger',
+    type: 'button',
+    'aria-label': 'Create',
+    'aria-haspopup': 'menu',
+    'aria-controls': 'professorQuickCreateMenu',
+    'aria-expanded': 'false',
+    on: { click: () => setQuickCreateOpen(!quickCreateMenu.classList.contains('open')) },
+  }, icon('add', 26));
+  quickCreateRoot = h('div', { class: 'quick-create' }, quickCreateMenu, quickCreateButton);
+  return quickCreateRoot;
+}
+
 async function boot() {
   try {
     const r = await get('/api/auth/me');
@@ -159,14 +212,37 @@ async function boot() {
   mount(app,
     h('header', { class: 'cr-top' },
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Main menu', on: { click: () => { sideOpen = !sideOpen; side.classList.toggle('collapsed', !sideOpen); } } }, icon('menu')),
-      h('a', { class: 'cr-brand', href: '#/' }, h('span', { class: 'cr-logo' }, 'A'), h('span', {}, 'ATLAS'), h('span', { class: 'role-chip' }, ROLE[me.role])),
+      h('a', { class: 'cr-brand', href: '#/' },
+        h('img', { class: 'cr-logo', src: '/assets/atlas-logo.png', alt: '', 'aria-hidden': 'true' }),
+        h('span', {}, 'ATLAS'), h('span', { class: 'role-chip' }, ROLE[me.role])),
       crumbEl, h('div', { class: 'top-spacer' }),
       createThemeToggle(),
       h('div', { class: 'menu-wrap' },
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Account', on: { click: (e) => { e.stopPropagation(); menu.classList.toggle('hidden'); } } }, avatar(me.fullName, 34)),
         menu)),
-    h('div', { class: 'cr-layout' }, side, content));
-  document.addEventListener('click', () => menu.classList.add('hidden'));
+    h('div', { class: 'cr-layout' }, side, content),
+    me.role === 'professor' && buildQuickCreate());
+  document.addEventListener('click', (event) => {
+    menu.classList.add('hidden');
+    if (quickCreateRoot && !quickCreateRoot.contains(event.target)) setQuickCreateOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (!quickCreateMenu?.classList.contains('open')) return;
+    if (event.key === 'Escape') {
+      setQuickCreateOpen(false, true);
+      return;
+    }
+    const items = [...quickCreateMenu.querySelectorAll('[role="menuitem"]')];
+    const current = items.indexOf(document.activeElement);
+    let next = current;
+    if (event.key === 'ArrowDown') next = (current + 1) % items.length;
+    else if (event.key === 'ArrowUp') next = (current - 1 + items.length) % items.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = items.length - 1;
+    else return;
+    event.preventDefault();
+    items[next].focus();
+  });
   window.addEventListener('atlas:create-exam', (event) => openCreateExam(event.detail?.sectionId));
   window.addEventListener('hashchange', render);
   render();

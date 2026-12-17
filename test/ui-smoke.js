@@ -85,6 +85,8 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     const admin = await fresh('admin');
     await login(admin, 'admin@atlas.test', 'Admin#12345');
     await admin.waitForSelector('.stat');
+    ok(await admin.$('.quick-create') === null, 'quick-create menu is only shown to professors');
+    ok(await admin.$eval('.cr-brand .cr-logo', (img) => img.tagName === 'IMG' && img.getAttribute('src') === '/assets/atlas-logo.png' && img.complete && img.naturalWidth > 0), 'admin header uses the system logo');
     ok((await admin.$$eval('.stat', (n) => n.length)) === 5, 'admin dashboard renders stats');
     await admin.setViewport({ width: 1280, height: 800 }); await admin.screenshot({ path: 'test/screens-admin-dashboard.png' });
     for (const [hash, text] of [['#/terms', 'Terms'], ['#/sections', 'IT107B'], ['#/students', 'Juan Dela Cruz'], ['#/users', 'Professors'], ['#/rules', 'Global security policy'], ['#/audit', 'System audit log']]) {
@@ -98,6 +100,21 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     const prof = await fresh('prof');
     await login(prof, 'prof@atlas.test', 'Prof#123456');
     await prof.waitForSelector('.cls-card');
+    await prof.click('.quick-create-trigger');
+    await prof.waitForSelector('.quick-create-menu.open');
+    ok((await prof.$$eval('.quick-create-item', (items) => items.map((item) => item.textContent.trim()).join(','))) === 'Create exam,Add course,Add section', 'professor quick-create menu shows the requested actions');
+    for (const [action, title] of [['exam', 'Create Exam'], ['course', 'Add course'], ['section', 'Add section']]) {
+      if (action !== 'exam') {
+        await prof.click('.quick-create-trigger');
+        await prof.waitForSelector('.quick-create-menu.open');
+      }
+      await sleep(300);
+      await prof.click(`.quick-create-item[data-action="${action}"]`);
+      await prof.waitForFunction((text) => [...document.querySelectorAll('.overlay h2')].some((heading) => heading.textContent === text), { timeout: 10000 }, title);
+      await clickText(prof, '.modal-actions button', 'Cancel');
+      await prof.waitForSelector('.overlay', { hidden: true });
+    }
+    ok(await prof.$eval('.cr-brand .cr-logo', (img) => img.tagName === 'IMG' && img.getAttribute('src') === '/assets/atlas-logo.png' && img.complete && img.naturalWidth > 0), 'professor header uses the system logo');
     const pcard = await prof.$eval('.cls-card', (e) => e.innerText);
     ok(/Information Assurance/.test(pcard) && /IT108A/.test(pcard) && /5 students/.test(pcard), 'professor home is a grid of class cards with the class code');
     ok((await prof.$$eval('.cr-side .navclass', (n) => n.length)) === 1, 'sidebar lists the taught class');
@@ -141,6 +158,8 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     await stu.setViewport({ width: 1280, height: 800 });
     await login(stu, '2024-0002', 'Student#123');
     await stu.waitForSelector('.cls-card');
+    ok(await stu.$('.quick-create') === null, 'quick-create menu is not shown to students');
+    ok(await stu.$eval('.cr-brand .cr-logo', (img) => img.tagName === 'IMG' && img.getAttribute('src') === '/assets/atlas-logo.png' && img.complete && img.naturalWidth > 0), 'student header uses the system logo');
     ok(stu.url().endsWith('/classroom.html'), 'login redirects straight to the student dashboard');
     ok((await stu.$$eval('.cls-card', (n) => n.length)) === 1, 'one enrolled class card on the grid');
     const card = await stu.$eval('.cls-card', (e) => e.innerText);

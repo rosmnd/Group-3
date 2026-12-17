@@ -37,10 +37,23 @@ async function init() {
     };
   } else {
     const { PGlite } = require('@electric-sql/pglite');
-    const dir = process.env.PGLITE_MEMORY === 'true' ? undefined : config.pgliteDir;
-    if (dir) require('fs').mkdirSync(require('path').dirname(dir), { recursive: true });
-    const db = new PGlite(dir);
-    await db.waitReady;
+    const fs = require('fs');
+    const path = require('path');
+    let dir = process.env.PGLITE_MEMORY === 'true' ? undefined : config.pgliteDir;
+    if (dir) {
+      dir = path.resolve(dir);
+      fs.mkdirSync(path.dirname(dir), { recursive: true });
+    }
+    let db;
+    try {
+      db = new PGlite(dir);
+      await db.waitReady;
+    } catch (error) {
+      if (!dir) throw error;
+      console.warn(`PGlite: persistent database failed to initialize (${error.message}); using memory`);
+      db = new PGlite();
+      await db.waitReady;
+    }
     const P = { parsers: { 1700: (v) => Number(v) } };
     const norm = (rows) => rows.map((r) => {
       for (const k in r) if (typeof r[k] === 'bigint') r[k] = Number(r[k]);

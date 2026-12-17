@@ -38,10 +38,10 @@ async function newCode(s, again) {
   try { await post(`/api/professor/sections/${s.id}/reset-code`); toast('New class code generated', 'ok'); again(); } catch (e) { fail(e); }
 }
 
-async function addSection(again) {
+export async function addSection(again) {
   try {
     const [terms, courses] = await Promise.all([get('/api/professor/terms'), get('/api/professor/courses')]);
-    if (!terms.length || !courses.length) { fail(new Error('No terms or courses are available. Ask an administrator to add one first.')); return; }
+    if (!terms.length) { fail(new Error('No academic terms are available. Ask an administrator to add one first.')); return; }
     formModal('Add section', [
       { name: 'term_id', label: 'Academic term', type: 'select', numeric: true,
         options: terms.map((term) => [term.id, `${term.academic_year ? term.academic_year + ' · ' : ''}${term.name}`]) },
