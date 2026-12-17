@@ -31,16 +31,27 @@ async function seed() {
   const prof2 = await upsertUser('professor', 'prof2@atlas.test', 'Prof. Ben Torres', profPw);
 
   const term = (await db.query(
-    `INSERT INTO terms(name, start_date, end_date) VALUES ('AY 2025-2026 Term 2','2026-01-05','2026-05-30')
-     ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id`))[0].id;
+    `INSERT INTO terms(name, academic_year, start_date, end_date) VALUES ('AY 2025-2026 Term 2','2025-2026','2026-01-05','2026-05-30')
+     ON CONFLICT (name) DO UPDATE SET academic_year = EXCLUDED.academic_year,
+       start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date RETURNING id`))[0].id;
   const course = async (code, title) => (await db.query(
     `INSERT INTO courses(code, title) VALUES ($1,$2) ON CONFLICT (code) DO UPDATE SET title = EXCLUDED.title RETURNING id`, [code, title]))[0].id;
+
+  const it108CourseId = await course('IT 108', 'Information Assurance and Security');
+  const oldCsCourse = await db.one("SELECT id FROM courses WHERE code='CS301'");
+  if (oldCsCourse) {
+    await db.query("UPDATE sections SET course_id=$1, join_code=CASE WHEN join_code='CS301A' THEN $3 ELSE join_code END WHERE course_id=$2", [it108CourseId, oldCsCourse.id, 'IT108A']);
+    await db.query('DELETE FROM courses WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM sections WHERE course_id=$1)', [oldCsCourse.id]);
+  }
+  await db.query("UPDATE sections SET join_code='IT108A' WHERE course_id=$1 AND name='BSIT 3D'", [it108CourseId]);
+  await db.query("UPDATE exams SET title='IT 108 Quiz 1: Security Fundamentals' WHERE title='CS301 Quiz 1: Security Fundamentals'");
+  await db.query("UPDATE exams SET title='IT 108 Midterm Examination' WHERE title='CS301 Midterm Examination'");
   const section = async (courseId, name, prof, joinCode) => (await db.query(
     `INSERT INTO sections(term_id, course_id, name, professor_id, join_code) VALUES ($1,$2,$3,$4,$5)
      ON CONFLICT (term_id, course_id, name) DO UPDATE SET professor_id = EXCLUDED.professor_id, join_code = EXCLUDED.join_code RETURNING id`,
     [term, courseId, name, prof, joinCode]))[0].id;
 
-  const secA = await section(await course('CS301', 'Information Assurance and Security'), 'BSIT 3D', prof1, 'CS301A');
+  const secA = await section(await course('IT 108', 'Information Assurance and Security'), 'BSIT 3D', prof1, 'IT108A');
   const secB = await section(await course('IT107', 'Computer Programming'), 'BSIT 3D', prof2, 'IT107B');
 
   const people = [['2024-0001', 'Juan Dela Cruz'], ['2024-0002', 'Maria Santos'], ['2024-0003', 'Pedro Penduko'], ['2024-0004', 'Ana Villanueva'], ['2024-0005', 'Luis Garcia']];
@@ -81,13 +92,14 @@ async function seed() {
          auto_action, status, published_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,60,3,100,'submit','published', now() - interval '2 days') RETURNING id`,
       [owner, sectionId, title, topic, instructions, start, end, minutes]))[0].id;
-    for (let i = 0; i < ids.length; i++) await db.query('INSERT INTO exam_questions VALUES ($1,$2,$3)', [exam, ids[i], i]);
+    for (let i = 0; i < ids.length; i++) await db.query(
+      'INSERT INTO exam_questions(exam_id, question_id, position) VALUES ($1,$2,$3)', [exam, ids[i], i]);
   }
 
   const now = Date.now();
-  await makeExam(prof1, secA, { title: 'CS301 Quiz 1: Security Fundamentals', topic: 'Quizzes', instructions: 'Answer all questions. Do not leave fullscreen.',
+  await makeExam(prof1, secA, { title: 'IT 108 Quiz 1: Security Fundamentals', topic: 'Quizzes', instructions: 'Answer all questions. Do not leave fullscreen.',
     start: new Date(now - 3600000), end: new Date(now + 14 * DAY), minutes: 30, picks: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] });
-  await makeExam(prof1, secA, { title: 'CS301 Midterm Examination', topic: 'Midterm', instructions: 'Closed book. Your session is monitored.',
+  await makeExam(prof1, secA, { title: 'IT 108 Midterm Examination', topic: 'Midterm', instructions: 'Closed book. Your session is monitored.',
     start: new Date(now + 2 * DAY), end: new Date(now + 2 * DAY + 3 * 3600000), minutes: 60, picks: [0, 2, 4, 6, 8, 9] });
   await makeExam(prof2, secB, { title: 'IT107 Quiz 1: Programming Basics', topic: 'Quizzes', instructions: 'Short quiz. Answer everything.',
     start: new Date(now - 3600000), end: new Date(now + 10 * DAY), minutes: 20, picks: [5, 6, 7, 8] });

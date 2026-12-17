@@ -6,7 +6,7 @@ const rules = require('./rules');
 const { ApiError, bad, conflict } = require('../lib/errors');
 const { uuid, randomId, normCode } = require('../lib/crypto');
 const { makeSeed, prng, shuffle } = require('../lib/rng');
-const { gradeResponse } = require('../lib/questionModel');
+const { gradeResponse, validateParagraph } = require('../lib/questionModel');
 
 // ---------- Randomization ----------
 // Pure + deterministic: same (questions, seed) always yields the same layout.
@@ -24,7 +24,7 @@ function buildLayout(exam, questions, seed) {
 }
 
 const getExamQuestions = (examId) => db.query(
-  `SELECT q.* FROM exam_questions eq JOIN questions q ON q.id = eq.question_id
+  `SELECT q.*, eq.part AS exam_part FROM exam_questions eq JOIN questions q ON q.id = eq.question_id
    WHERE eq.exam_id = $1 ORDER BY eq.position, q.id`, [examId]);
 
 // Student-safe view: never includes `answer`.
@@ -33,7 +33,24 @@ function viewForStudent(layout, questions) {
   return layout.map((l) => {
     const q = byId.get(l.q);
     const opts = new Map(q.options.map((o) => [o.id, o.text]));
-    return { id: q.id, type: q.type, prompt: q.prompt, points: q.points, options: l.o.map((id) => ({ id, text: opts.get(id) })) };
+    const safeConfig = q.type === 'grid'
+      ? { rows: q.config?.rows || [], columns: q.config?.columns || [] }
+      : q.type === 'matching'
+        ? { left: q.config?.left || [], right: q.config?.right || [] }
+      : q.type === 'ordering'
+        ? { items: (q.config?.items || []).slice() }
+      : q.type === 'paragraph'
+        ? { sentenceLimit: q.config?.sentenceLimit || 0, wordLimit: q.config?.wordLimit || 0 }
+        : q.type === 'coding'
+            ? { language: q.config?.language || 'python', customLanguageName: q.config?.customLanguageName || '', starterCode: q.config?.starterCode || '' }
+          : q.type === 'flowchart'
+            ? { nodes: q.config?.nodes || [], edges: q.config?.edges || [] }
+            : q.type === 'identification'
+              ? { matchMode: q.config?.matchMode || 'case_insensitive', sentenceMode: !!q.config?.sentenceMode }
+              : {};
+    return { id: q.id, type: q.type, prompt: q.prompt, points: q.points, part: q.exam_part || 'I.',
+      options: l.o.map((id) => ({ id, text: opts.get(id) })),
+      config: safeConfig };
   });
 }
 
@@ -126,7 +143,8 @@ async function getState(a) {
   const r = await rules.get();
   const out = {
     status: a.status, serverNow: Date.now(), remainingMs: remainingMs(a),
-    exam: { title: exam.title, instructions: exam.instructions, durationMin: exam.duration_min, maxTabSwitches: exam.max_tab_switches, autoAction: exam.auto_action },
+    exam: { title: exam.title, instructions: exam.instructions, durationMin: exam.duration_min, maxTabSwitches: exam.max_tab_switches, autoAction: exam.auto_action,
+      scoreReleaseMode: exam.score_release_mode || 'manual' },
     student: { studentNo: student.student_no, fullName: student.full_name },
     suspicion: a.suspicion, tabSwitches: a.tab_switches, flagThreshold: r.scoring.flagThreshold,
     reason: a.submit_reason,
@@ -136,6 +154,32 @@ async function getState(a) {
     out.questions = viewForStudent(a.layout, questions);
     const ans = await db.query('SELECT question_id, response FROM answers WHERE attempt_id = $1', [a.id]);
     out.answers = Object.fromEntries(ans.map((x) => [x.question_id, x.response?.v ?? null]));
+  }
+  if (a.status === 'submitted' && !a.score_released_at) {
+    out.scoreReleased = false;
+  }
+  if (a.status === 'submitted' && a.score_released_at) {
+    out.scoreReleased = true;
+    out.scoreReleasedAt = a.score_released_at;
+    out.score = a.score != null ? Number(a.score) : null;
+    out.maxScore = a.max_score != null ? Number(a.max_score) : null;
+    out.scoreOverride = a.score_override != null ? Number(a.score_override) : null;
+    const questions = await getExamQuestions(a.exam_id);
+    const ans = await db.query(
+      `SELECT question_id, response, is_correct, awarded FROM answers WHERE attempt_id=$1`,
+      [a.id]);
+    const byAnswer = new Map(ans.map((x) => [x.question_id, x]));
+    out.review = questions.map((q) => ({
+      id: q.id,
+      type: q.type,
+      prompt: q.prompt,
+      points: q.points,
+      answer: q.answer,
+      explanation: q.explanation || '',
+      response: byAnswer.get(q.id)?.response?.v ?? null,
+      isCorrect: byAnswer.get(q.id)?.is_correct ?? false,
+      awarded: byAnswer.get(q.id)?.awarded ?? 0,
+    }));
   }
   return out;
 }
@@ -152,8 +196,33 @@ async function saveAnswers(a, items) {
     const l = layoutQ.get(Number(it.q));
     if (!l) continue;
     const q = questions.get(l.q);
-    let v = it.v == null ? null : String(it.v).slice(0, 2000);
+    let v = it.v == null ? null : it.v;
+    if (typeof v === 'string' && v.length > (q.type === 'paragraph' ? 20000 : q.type === 'coding' ? 10000 : 2000)) {
+      throw bad('Answer exceeds the allowed length');
+    }
     if ((q.type === 'multiple_choice' || q.type === 'true_false') && v !== null && !l.o.includes(v)) continue;
+    if (q.type === 'paragraph' && v !== null) validateParagraph(q, String(v));
+    if (q.type === 'grid' && v !== null) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const allowedRows = new Set((q.config?.rows || []).map((r) => r.id));
+      const allowedColumns = new Set((q.config?.columns || []).map((c) => c.id));
+      let valid = Object.keys(v).every((id) => allowedRows.has(id));
+      for (const row of q.config?.rows || []) {
+        const selected = v[row.id];
+        if (selected != null && (!Array.isArray(selected) || selected.some((id) => !allowedColumns.has(id)))) valid = false;
+      }
+      if (!valid) continue;
+    }
+    if (q.type === 'matching' && v !== null) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const left = new Set((q.config?.left || []).map((x) => typeof x === 'string' ? x : x.id));
+      const right = new Set((q.config?.right || []).map((x) => typeof x === 'string' ? x : x.id));
+      if (!Object.entries(v).every(([leftId, rightId]) => left.has(leftId) && right.has(rightId))) continue;
+    }
+    if (q.type === 'ordering' && v !== null) {
+      const allowed = q.config?.items || [];
+      if (!Array.isArray(v) || v.length !== allowed.length || v.some((item) => !allowed.includes(item))) continue;
+    }
     const seq = Number(it.seq);
     if (!Number.isFinite(seq) || seq <= 0 || seq > maxSeq) continue; // replay / tamper guard
     params.push(l.q, JSON.stringify({ v }), Math.floor(seq));
@@ -207,6 +276,20 @@ async function finalize(attemptId, reason) {
      WHERE id=$1 AND status IN ('in_progress','locked') RETURNING *`, [attemptId, reason]))[0];
   if (!row) return null;
   await grade(attemptId);
+  const exam = await db.one('SELECT score_release_mode FROM exams WHERE id=$1', [row.exam_id]);
+  if (exam?.score_release_mode === 'automatic_after_submission') {
+    await db.tx(async (t) => {
+      await t.query(
+        `UPDATE exams SET score_release_status='released',score_released_at=now()
+         WHERE id=$1`,
+        [row.exam_id]);
+      await t.query(
+        `UPDATE attempts SET score_release_status='released',score_released_at=now(),
+         score_release_count=score_release_count+1
+         WHERE id=$1 AND status='submitted'`,
+        [attemptId]);
+    });
+  }
   hub.toAttempt(attemptId, { t: 'submitted', reason });
   hub.broadcast(row.exam_id, { t: 'refresh' });
   return row;

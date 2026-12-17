@@ -8,7 +8,7 @@ const rules = require('../services/rules');
 const xml = require('../lib/xml');
 const csv = require('../lib/csv');
 const password = require('../lib/password');
-const { ApiError, wrap, parse, bad, notFound } = require('../lib/errors');
+const { ApiError, wrap, parse, bad, notFound, conflict } = require('../lib/errors');
 const { staffAuth, requireRole, clientIp } = require('../middleware/auth');
 
 router.use(staffAuth, requireRole('admin'));
@@ -52,8 +52,42 @@ function crud(path, table, schema, { list, entity = table }) {
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional();
 const name = z.string().trim().min(1).max(120);
 
-crud('terms', 'terms', z.object({ name, start_date: date, end_date: date }),
-  { list: { sql: 'SELECT * FROM terms ORDER BY start_date DESC NULLS LAST, id DESC' }, entity: 'term' });
+const termSchema = z.object({
+  name,
+  academic_year: z.string().trim().min(4).max(20).nullable().optional(),
+  start_date: date,
+  end_date: date,
+});
+router.get('/terms', wrap(async (req, res) => {
+  const ay = req.query.academicYear ? String(req.query.academicYear).trim() : null;
+  res.json(await db.query(
+    `SELECT * FROM terms WHERE ($1::text IS NULL OR academic_year = $1)
+     ORDER BY start_date DESC NULLS LAST, id DESC`,
+    [ay]));
+}));
+router.post('/terms', wrap(async (req, res) => {
+  const b = parse(termSchema, req.body);
+  const row = (await db.query(
+    `INSERT INTO terms(name, academic_year, start_date, end_date) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [b.name, b.academic_year || null, b.start_date ?? null, b.end_date ?? null]))[0];
+  await act(req, 'term.create', 'term', row.id, b);
+  res.status(201).json(row);
+}));
+router.put('/terms/:id', wrap(async (req, res) => {
+  const b = parse(termSchema, req.body);
+  const rows = await db.query(
+    `UPDATE terms SET name=$2, academic_year=$3, start_date=$4, end_date=$5 WHERE id=$1 RETURNING id`,
+    [id(req), b.name, b.academic_year || null, b.start_date ?? null, b.end_date ?? null]);
+  if (!rows.length) throw notFound();
+  await act(req, 'term.update', 'term', id(req), b);
+  res.json({ ok: true });
+}));
+router.delete('/terms/:id', wrap(async (req, res) => {
+  const rows = await db.query('DELETE FROM terms WHERE id=$1 RETURNING id', [id(req)]);
+  if (!rows.length) throw notFound();
+  await act(req, 'term.delete', 'term', id(req), {});
+  res.json({ ok: true });
+}));
 
 crud('courses', 'courses', z.object({ code: z.string().trim().min(1).max(20), title: name }),
   { list: { sql: 'SELECT * FROM courses ORDER BY code' }, entity: 'course' });
@@ -64,7 +98,7 @@ crud('sections', 'sections', z.object({
 }), {
   entity: 'section',
   list: {
-    sql: `SELECT s.*, t.name AS term_name, c.code AS course_code, c.title AS course_title, u.full_name AS professor_name,
+    sql: `SELECT s.*, t.name AS term_name, t.academic_year, c.code AS course_code, c.title AS course_title, u.full_name AS professor_name,
                  (SELECT count(*)::int FROM enrollments en WHERE en.section_id = s.id) AS student_count
           FROM sections s JOIN terms t ON t.id = s.term_id JOIN courses c ON c.id = s.course_id
           LEFT JOIN users u ON u.id = s.professor_id ORDER BY t.start_date DESC NULLS LAST, c.code, s.name`,
@@ -76,6 +110,24 @@ crud('sections', 'sections', z.object({
 const studentNo = z.string().trim().min(1).max(40);
 const MAX_NEW_ACCOUNTS = 1000;
 
+async function assertEnrollmentAllowed(studentId, sectionId) {
+  if (await db.one('SELECT 1 FROM enrollments WHERE student_id=$1 AND section_id=$2', [studentId, sectionId])) return;
+  const target = await db.one(
+    `SELECT s.course_id, COALESCE(t.academic_year, t.id::text) AS academic_year
+     FROM sections s JOIN terms t ON t.id=s.term_id WHERE s.id=$1`,
+    [sectionId]);
+  if (!target) throw notFound('Section not found');
+  const duplicate = await db.one(
+    `SELECT s.id, s.name
+     FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN terms t ON t.id=s.term_id
+     WHERE e.student_id=$1 AND s.course_id=$2
+       AND COALESCE(t.academic_year,t.id::text)=$3
+       AND s.id<>$4
+     LIMIT 1`,
+    [studentId, target.course_id, target.academic_year, sectionId]);
+  if (duplicate) throw conflict('This student is already enrolled in the same subject for the same academic year.');
+}
+
 router.get('/students', wrap(async (req, res) => {
   res.json(await db.query(
     `SELECT s.id, s.student_no, s.full_name, s.active, (s.password_hash IS NOT NULL) AS has_password, s.last_login,
@@ -84,9 +136,14 @@ router.get('/students', wrap(async (req, res) => {
      FROM students s
      WHERE ($1::int IS NULL OR EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = s.id AND e.section_id = $1))
        AND ($2::text IS NULL OR s.full_name ILIKE $2 OR s.student_no ILIKE $2)
+      AND ($3::text IS NULL OR EXISTS (
+        SELECT 1 FROM enrollments ae JOIN sections ase ON ase.id=ae.section_id JOIN terms at ON at.id=ase.term_id
+        WHERE ae.student_id=s.id AND at.academic_year=$3
+      ))
      ORDER BY s.full_name LIMIT 2000`,
     [req.query.section_id ? Number(req.query.section_id) || null : null,
-      req.query.q ? `%${String(req.query.q).replace(/[%_\\]/g, '\\$&').slice(0, 60)}%` : null]));
+     req.query.q ? `%${String(req.query.q).replace(/[%_\\]/g, '\\$&').slice(0, 60)}%` : null,
+     req.query.academicYear ? String(req.query.academicYear) : null]));
 }));
 
 router.post('/students', wrap(async (req, res) => {
@@ -102,6 +159,7 @@ router.post('/students', wrap(async (req, res) => {
     await act(req, 'student.create', 'student', row.id, { student_no: b.student_no });
   }
   if (b.section_id) {
+    await assertEnrollmentAllowed(row.id, b.section_id);
     await db.query('INSERT INTO enrollments(student_id, section_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [row.id, b.section_id]);
     await act(req, 'student.enroll', 'student', row.id, { section_id: b.section_id });
   }
@@ -146,6 +204,18 @@ router.post('/sections/:id/reset-code', wrap(async (req, res) => {
   res.json(rows[0]);
 }));
 
+router.post('/sections/:id/join-state', wrap(async (req, res) => {
+  const b = parse(z.object({ open: z.boolean() }), req.body);
+  const rows = await db.query(
+    `UPDATE sections SET join_open=$2, join_closed_at=CASE WHEN $2 THEN NULL ELSE now() END,
+     join_closed_by=CASE WHEN $2 THEN NULL ELSE $3::int END
+     WHERE id=$1 RETURNING join_open, join_closed_at`,
+    [id(req), b.open, req.user.id]);
+  if (!rows.length) throw notFound();
+  await act(req, b.open ? 'section.join_opened' : 'section.join_closed', 'section', id(req), { open: b.open });
+  res.json(rows[0]);
+}));
+
 // ---------- Bulk roster import (CSV or XML): creates accounts for new students, enrolls everyone ----------
 router.post('/sections/:id/roster/import', wrap(async (req, res) => {
   const b = parse(z.object({ format: z.enum(['csv', 'xml']), data: z.string().min(1).max(2 * 1024 * 1024) }), req.body);
@@ -176,6 +246,11 @@ router.post('/sections/:id/roster/import', wrap(async (req, res) => {
   for (let i = 0; i < created.length; i += 8) { // hash in small parallel batches (scrypt runs on the thread pool)
     await Promise.all(created.slice(i, i + 8).map(async (s) => { s.hash = await password.hash(s.password); }));
   }
+  for (const [no] of valid) {
+    const sid = known.get(no.toLowerCase());
+    if (sid) await assertEnrollmentAllowed(sid, sectionId);
+  }
+  let ids = null;
   await db.tx(async (t) => {
     for (let i = 0; i < created.length; i += 200) {
       const chunk = created.slice(i, i + 200), params = [];
@@ -183,7 +258,7 @@ router.post('/sections/:id/roster/import', wrap(async (req, res) => {
       const rows = await t.query(`INSERT INTO students(student_no, full_name, password_hash) VALUES ${vals.join(',')} RETURNING id, lower(student_no) AS k`, params);
       rows.forEach((r) => known.set(r.k, r.id));
     }
-    const ids = valid.map(([no]) => known.get(no.toLowerCase()));
+    ids = valid.map(([no]) => known.get(no.toLowerCase()));
     const names = valid.map(([, nm]) => nm);
     await t.query('UPDATE students s SET full_name = v.nm FROM (SELECT unnest($1::int[]) AS sid, unnest($2::text[]) AS nm) v WHERE s.id = v.sid', [ids, names]);
     await t.query('INSERT INTO enrollments(student_id, section_id) SELECT unnest($1::int[]), $2 ON CONFLICT DO NOTHING', [ids, sectionId]);

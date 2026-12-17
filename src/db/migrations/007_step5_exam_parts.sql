@@ -1,0 +1,5 @@
+ALTER TABLE exams
+  ADD COLUMN parts JSONB NOT NULL DEFAULT '["I."]'::jsonb;
+
+ALTER TABLE exam_questions
+  ADD COLUMN part TEXT NOT NULL DEFAULT 'I.';

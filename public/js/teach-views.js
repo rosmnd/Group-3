@@ -1,10 +1,11 @@
 // Teacher-facing Classroom views: class grid, class page (Stream / Classwork / People), exam page, calendar.
-import { h, get, post, del, mount, toast, fail, confirmBox, pickFile, readFile } from './common.js';
+import { h, get, post, put, del, mount, toast, fail, confirmBox, formModal, pickFile, readFile } from './common.js';
 import { icon } from './icons.js';
 import { avatar, colorOf, kebab, dropdown } from './ui.js';
 import { profViews } from './prof-views.js';
 
 const go = (hash) => { location.hash = hash; };
+const requestCreateExam = (sectionId) => window.dispatchEvent(new CustomEvent('atlas:create-exam', { detail: { sectionId } }));
 const dl = (url) => { window.location.href = url; };
 const dShort = (d) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const dLong = (d) => new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -12,6 +13,16 @@ const isOpen = (e) => e.status === 'published' && new Date(e.end_at) > new Date(
 const chip = (e) => h('span', { class: `chip ${e.status === 'published' ? 'assigned' : ''}` }, e.status === 'published' ? 'Published' : 'Draft');
 const examIco = (e, size = 20) => h('div', { class: `round-ico ${e.status === 'draft' ? 'wait' : ''}` }, icon('exam', size));
 const postedAt = (e) => e.published_at || e.created_at;
+const themeClass = (s) => {
+  const map = {
+    '#51aeb6': 'theme-teal',
+    '#4f78c4': 'theme-blue',
+    '#7c63b7': 'theme-purple',
+    '#c47a3a': 'theme-amber',
+    '#b95d78': 'theme-rose',
+  };
+  return map[String(s.theme_color || '').toLowerCase()] || 'theme-teal';
+};
 
 async function loadAll() {
   const [sections, exams] = await Promise.all([get('/api/professor/sections'), get('/api/professor/exams')]);
@@ -27,36 +38,148 @@ async function newCode(s, again) {
   try { await post(`/api/professor/sections/${s.id}/reset-code`); toast('New class code generated', 'ok'); again(); } catch (e) { fail(e); }
 }
 
+async function addSection(again) {
+  try {
+    const [terms, courses] = await Promise.all([get('/api/professor/terms'), get('/api/professor/courses')]);
+    if (!terms.length || !courses.length) { fail(new Error('No terms or courses are available. Ask an administrator to add one first.')); return; }
+    formModal('Add section', [
+      { name: 'term_id', label: 'Academic term', type: 'select', numeric: true,
+        options: terms.map((term) => [term.id, `${term.academic_year ? term.academic_year + ' · ' : ''}${term.name}`]) },
+      { name: 'course_id', label: 'Existing course (leave blank for a new course)', type: 'select', numeric: true,
+        options: [['', 'Create a new course'], ...courses.map((course) => [course.id, `${course.code} · ${course.title}`])] },
+      { name: 'new_course_code', label: 'New course code', placeholder: 'Example: IT 108' },
+      { name: 'new_course_title', label: 'New course title', placeholder: 'Example: Information Assurance and Security' },
+      { name: 'name', label: 'Section name', required: true, placeholder: 'Example: BSIT 3D', maxLength: 40 },
+      { name: 'theme_color', label: 'Card & workspace color', type: 'color', value: undefined },
+      { name: 'background_pattern', label: 'Background pattern', type: 'select',
+        options: [['grid','ATLAS grid'],['mesh','Mesh'],['rings','Rings'],['waves','Waves']] },
+    ], { theme_color: '#51aeb6', background_pattern: 'grid' }, async (values) => {
+      if (!values.course_id) delete values.course_id;
+      await post('/api/professor/sections', values);
+      toast('Section added', 'ok');
+      again();
+    }, { submitLabel: 'Add section', wide: false });
+  } catch (e) { fail(e); }
+}
+
+async function customizeSection(s, again) {
+  formModal('Customize section', [
+    { name: 'theme_color', label: 'Card & workspace color', type: 'color' },
+    { name: 'background_pattern', label: 'Background pattern', type: 'select',
+      options: [['grid','ATLAS grid'],['mesh','Mesh'],['rings','Rings'],['waves','Waves']] },
+  ], { theme_color: s.theme_color || '#51aeb6', background_pattern: s.background_pattern || 'grid' },
+  async (values) => {
+    await put(`/api/professor/sections/${s.id}/appearance`, values);
+    toast('Section appearance updated', 'ok');
+    again();
+  }, { submitLabel: 'Apply appearance' });
+}
+
 // ---------------- home: grid of classes ----------------
 let liveOpen = false;
+let academicYearFilter = localStorage.getItem('atlas-prof-academic-year') || '';
+let classSearch = '';
+let archiveFilter = 'all';
 export async function home(root, ctx) {
   ctx.setCrumb(null);
   const { sections, exams } = await loadAll();
+  const summary = await get(`/api/professor/dashboard/summary${academicYearFilter ? `?academicYear=${encodeURIComponent(academicYearFilter)}` : ''}`);
+  const flagAnalytics = await get(`/api/professor/analytics/flags${academicYearFilter ? `?academicYear=${encodeURIComponent(academicYearFilter)}` : ''}`);
   const live = exams.filter((e) => e.live_count > 0);
   const again = () => home(root, ctx);
 
-  const cards = sections.map((s) => {
+  const academicYears = [...new Set(sections.map((s) => s.academic_year).filter(Boolean))].sort();
+  const filteredSections = sections.filter((s) => {
+    const archived = s.end_date ? new Date(s.end_date).getTime() < Date.now() : false;
+    const archiveMatch = archiveFilter === 'all' || (archiveFilter === 'archived' ? archived : !archived);
+    const searchMatch = !classSearch || `${s.course_title} ${s.course_code} ${s.name} ${s.join_code} ${s.academic_year || ''}`.toLowerCase().includes(classSearch.toLowerCase());
+    return (!academicYearFilter || s.academic_year === academicYearFilter) && archiveMatch && searchMatch;
+  });
+  const cards = filteredSections.map((s) => {
     const next = exams.filter((e) => e.section_id === s.id && isOpen(e)).sort((a, b) => new Date(a.end_at) - new Date(b.end_at))[0];
-    const head = h('a', { class: 'cls-head', href: `#/c/${s.id}` }, h('h3', {}, s.course_title), h('p', {}, s.name), h('p', { class: 'prof' }, s.professor_name || ctx.me.fullName));
-    head.style.background = colorOf(s.id);
-    return h('article', { class: 'cls-card' }, head, h('div', { class: 'cls-avatar' }, avatar(s.professor_name || ctx.me.fullName, 72)),
-      h('div', { class: 'cls-body' }, h('div', {}, h('b', {}, `${s.student_count} student${s.student_count === 1 ? '' : 's'}`), ' · class code ', h('b', { class: 'mono' }, s.join_code)),
-        next ? h('div', { class: 'gap' }, h('b', {}, 'Next exam'), h('div', {}, h('a', { href: `#/c/${s.id}/e/${next.id}` }, next.title), ` · closes ${dShort(next.end_at)}`)) : h('div', { class: 'gap' }, 'No upcoming exams')),
+    const archived = s.end_date ? new Date(s.end_date).getTime() < Date.now() : false;
+    return h('article', { class: `cls-card atlas-section-card ${themeClass(s)} pattern-${s.background_pattern || 'grid'} ${archived ? 'archived' : ''}` },
+      h('div', { class: 'atlas-card-accent' },
+        h('span', { class: 'atlas-card-monogram', 'aria-hidden': 'true' }, (s.course_code || s.course_title || 'A').slice(0, 1)),
+        h('div', { class: 'atlas-card-shapes', 'aria-hidden': 'true' })),
+      h('a', { class: 'atlas-card-heading', href: `#/c/${s.id}` },
+        h('span', { class: 'atlas-card-code' }, s.course_code),
+        h('h3', {}, s.course_title),
+        h('p', {}, `${s.name} · ${s.academic_year || s.term_name || 'Academic year not set'}`)),
+      h('div', { class: 'cls-body atlas-card-body' },
+        h('div', { class: 'atlas-card-meta' },
+          h('span', {}, h('b', {}, String(s.student_count)), ` student${s.student_count === 1 ? '' : 's'}`),
+          h('span', {}, 'Class code ', h('b', { class: 'mono' }, s.join_code))),
+        next
+          ? h('div', { class: 'atlas-next-exam' }, h('span', { class: 'atlas-meta-label' }, 'Next exam'),
+            h('a', { href: `#/c/${s.id}/e/${next.id}` }, next.title),
+            h('span', { class: 'small muted' }, `Closes ${dShort(next.end_at)}`))
+          : h('div', { class: 'atlas-next-exam empty-next' }, h('span', { class: 'atlas-meta-label' }, 'Next exam'), h('span', { class: 'muted' }, 'No upcoming exams')),
+        archived && h('span', { class: 'pill draft' }, 'Archived')),
       h('div', { class: 'cls-foot' },
         h('button', { class: 'icon-btn', type: 'button', title: 'People', on: { click: () => go(`#/c/${s.id}/people`) } }, icon('people', 20)),
         h('button', { class: 'icon-btn', type: 'button', title: 'Classwork', on: { click: () => go(`#/c/${s.id}/classwork`) } }, icon('folder', 20)),
-        kebab([{ label: 'Copy class code', run: () => copyCode(s.join_code) }, { label: 'New class code', run: () => newCode(s, again) }])));
+        kebab([
+          { label: 'Copy class code', run: () => copyCode(s.join_code) },
+          { label: 'New class code', run: () => newCode(s, again) },
+          { label: 'Customize card & background', run: () => customizeSection(s, again) },
+          { label: s.join_open ? 'Close class joins' : 'Open class joins', run: async () => {
+            try { await post(`/api/professor/sections/${s.id}/join-state`, { open: !s.join_open }); toast(s.join_open ? 'Class joins closed' : 'Class joins opened', 'ok'); again(); } catch (e) { fail(e); }
+          } },
+        ])));
   });
+  const flagSummary = flagAnalytics.summary || {};
+  const flagTotals = h('div', { class: 'stats flag-summary-stats' },
+    [['Attempts', flagSummary.total_attempts || 0, ''], ['Flagged / Caught', flagSummary.flagged_attempts || 0, 'flagged'],
+      ['Locked', flagSummary.locked_attempts || 0, 'locked'], ['Completed / Submitted', flagSummary.submitted_attempts || 0, 'submitted']]
+      .map(([label, count, tone]) => h('div', { class: `stat ${tone ? `stat-${tone}` : ''}` },
+        h('b', {}, count), h('span', { class: 'muted' }, label))));
+  const academicYearRows = flagAnalytics.byAcademicYear || [];
+  const sectionRows = flagAnalytics.bySection || [];
 
   mount(root,
+    h('div', { class: 'atlas-dashboard-heading' },
+      h('div', {}, h('h1', {}, 'Professor dashboard'), h('p', { class: 'muted' }, 'Monitor classes, submissions, and exam activity.')),
+      academicYears.length && h('select', { class: 'atlas-dashboard-year', 'aria-label':'Academic year', on: { change: (e) => { academicYearFilter = e.target.value; localStorage.setItem('atlas-prof-academic-year', academicYearFilter); again(); } } },
+        [h('option', { value: '', selected: !academicYearFilter }, 'All academic years'), ...academicYears.map((year) => h('option', { value: year, selected: academicYearFilter === year }, year))])),
+    h('div', { class: 'stats' },
+      [['Exams', summary.summary.totalExams], ['Active sections', summary.summary.activeSections], ['Enrolled students', summary.summary.enrolledStudents],
+       ['Active attempts', summary.summary.activeAttempts], ['Flagged', summary.summary.flaggedAttempts], ['Locked', summary.summary.lockedAttempts]]
+        .map(([l,v]) => h('div', { class: 'stat' }, h('b', {}, v), h('span', { class: 'muted' }, l)))),
+    h('div', { class: 'card step3-flag-summary' },
+      h('h3', {}, `Flagged & anti-cheat analytics · ${academicYearFilter || 'All academic years'}`),
+      h('p', { class: 'muted small' }, `Flagged counts use the configured suspicion threshold (${flagAnalytics.flagThreshold ?? '—'}) or a recorded enforcement rule. Review event details; a flag alone is not proof of misconduct.`),
+      flagTotals,
+      h('h4', {}, 'By academic year'),
+      academicYearRows.length ? academicYearRows.map((r) => h('div', { class: 'flag-analytics-row' },
+        h('b', { class: 'grow' }, r.academic_year || r.term_name || 'Academic year not set'),
+        h('span', {}, `${r.total_attempts} attempts`),
+        h('span', { class: 'pill flagged' }, `${r.flagged_attempts} flagged`),
+        h('span', { class: 'pill locked' }, `${r.locked_attempts} locked`)))
+        : h('p', { class: 'muted small' }, 'No attempt data for this academic year.'),
+      h('h4', {}, 'By section'),
+      sectionRows.length ? sectionRows.map((r) => h('div', { class: 'flag-analytics-row' },
+        h('b', { class: 'grow' }, `${r.course_code ? r.course_code + ' · ' : ''}${r.section_name}`),
+        h('span', { class: 'muted small' }, r.academic_year || r.term_name || 'Academic year not set'),
+        h('span', {}, `${r.total_attempts} attempts`),
+        h('span', { class: 'pill flagged' }, `${r.flagged} flagged`),
+        h('span', { class: 'pill locked' }, `${r.locked} locked`)))
+        : h('p', { class: 'muted small' }, 'No section activity in this scope.')),
     h('div', { class: 'tiles' }, h('button', { class: 'tile-btn', type: 'button', on: { click: () => { liveOpen = !liveOpen; again(); } } },
       `Live now${live.length ? ` (${live.length})` : ''}`, icon(liveOpen ? 'expandLess' : 'expandMore', 20))),
     liveOpen && h('div', { class: 'due-list' }, live.length ? live.map((e) => h('div', { class: 'due-row', on: { click: () => go(`#/live/${e.id}`) } },
       examIco(e), h('div', { class: 'grow' }, h('b', {}, e.title), h('div', { class: 'small muted' }, `${e.course_code} ${e.section_name} · ${e.live_count} taking now`)), h('span', { class: 'pill online' }, 'Monitor')))
       : h('p', { class: 'muted' }, 'No exams are being taken right now.')),
     h('section', { class: 'panel' },
-      h('div', { class: 'panel-head' }, h('h2', {}, 'Classes'), h('button', { class: 'link-btn', type: 'button', on: { click: () => go('#/exam/new') } }, icon('add', 18), 'Create exam')),
-      sections.length ? h('div', { class: 'cards' }, cards)
+      h('div', { class: 'panel-head atlas-classes-head' },
+        h('div', {}, h('h2', {}, 'Classes'), h('p', { class: 'muted small' }, `${filteredSections.length} section${filteredSections.length === 1 ? '' : 's'} shown`)),
+        h('div', { class: 'atlas-class-filters' },
+          h('input', { type: 'search', 'aria-label': 'Search classes', placeholder: 'Search subject, section, or code',
+            value: classSearch, on: { input: (e) => { classSearch = e.target.value; again(); } } }),
+          h('select', { 'aria-label': 'Class status', on: { change: (e) => { archiveFilter = e.target.value; again(); } } },
+            [['active','Active'],['archived','Archived'],['all','All']].map(([value,label]) => h('option', { value, selected: archiveFilter === value }, label)))) ,
+        h('button', { class: 'link-btn atlas-add-section', type: 'button', on: { click: () => addSection(again) } }, icon('add', 18), 'Add section')),
+      filteredSections.length ? h('div', { class: 'cards' }, cards)
         : h('div', { class: 'empty' }, h('h3', {}, 'No classes assigned yet'), h('p', {}, 'An administrator assigns you to class sections. They will appear here.'))));
 }
 
@@ -107,21 +230,30 @@ function stream(body, s, mine, ctx, again) {
   const who = s.professor_name || ctx.me.fullName;
   const info = h('div', { class: 'info-pop hidden' }, h('div', {}, h('b', {}, 'Teacher: '), who), h('div', {}, h('b', {}, 'Term: '), s.term_name),
     h('div', {}, h('b', {}, 'Course code: '), s.course_code), h('div', {}, h('b', {}, 'Students: '), String(s.student_count)));
-  const banner = h('div', { class: 'banner' }, h('h1', {}, s.course_title), h('p', {}, s.name),
-    h('button', { class: 'icon-btn info-btn', type: 'button', title: 'View class information', on: { click: () => info.classList.toggle('hidden') } }, icon('info')));
-  banner.style.background = `linear-gradient(135deg, ${colorOf(s.id)}, #202124 160%)`;
+  const header = h('section', { class: `atlas-class-header ${themeClass(s)} pattern-${s.background_pattern || 'grid'}` },
+    h('div', { class: 'atlas-class-heading' },
+      h('span', { class: 'atlas-card-code' }, s.course_code),
+      h('div', {}, h('h1', {}, s.course_title), h('p', {}, `${s.name} · ${s.academic_year || s.term_name || 'Academic year not set'}`))),
+    h('div', { class: 'atlas-class-actions' },
+      h('button', { class: 'secondary', type: 'button', on: { click: () => copyCode(s.join_code) } }, 'Copy class code'),
+      h('button', { type: 'button', on: { click: () => requestCreateExam(s.id) } }, icon('add', 18), 'Create exam')));
   const upcoming = mine.filter(isOpen).sort((a, b) => new Date(a.end_at) - new Date(b.end_at)).slice(0, 3);
   const feed = mine.slice().sort((a, b) => new Date(postedAt(b)) - new Date(postedAt(a)));
-  mount(body, banner, info, h('div', { class: 'stream-grid' },
+  mount(body, header, info, h('div', { class: 'stream-grid atlas-workspace-grid' },
     h('div', {},
       h('aside', { class: 'up-card' }, h('h4', {}, 'Class code'), h('div', { class: 'code-big mono' }, s.join_code),
-        h('div', { class: 'row' }, h('button', { class: 'link-btn', type: 'button', on: { click: () => copyCode(s.join_code) } }, 'Copy'), h('button', { class: 'link-btn', type: 'button', on: { click: () => newCode(s, again) } }, 'Reset'))),
+        h('div', { class: 'small muted' }, s.academic_year ? `Academic year: ${s.academic_year} · ` : '', s.join_open ? 'Joins open' : 'Joins closed'),
+        h('div', { class: 'row' }, h('button', { class: 'link-btn', type: 'button', on: { click: () => copyCode(s.join_code) } }, 'Copy'),
+          h('button', { class: 'link-btn', type: 'button', on: { click: () => newCode(s, again) } }, 'Reset'),
+          h('button', { class: 'link-btn', type: 'button', on: { click: async () => { try { await post(`/api/professor/sections/${s.id}/join-state`, { open: !s.join_open }); toast(s.join_open ? 'Class joins closed' : 'Class joins opened', 'ok'); again(); } catch (e) { fail(e); } } } }, s.join_open ? 'Close joins' : 'Open joins'))),
       h('aside', { class: 'up-card gap' }, h('h4', {}, 'Upcoming'),
         upcoming.length ? upcoming.map((e) => h('a', { class: 'up-item', on: { click: () => go(`#/c/${s.id}/e/${e.id}`) } }, h('small', {}, `Closes ${dShort(e.end_at)}`), h('b', {}, e.title)))
           : h('p', { class: 'small muted' }, 'No exams are open.'),
         h('a', { class: 'link-btn more', href: `#/c/${s.id}/classwork` }, 'View all'))),
     h('div', {},
-      h('button', { class: 'compose', type: 'button', on: { click: () => go(`#/exam/new/${s.id}`) } }, avatar(ctx.me.fullName, 40), h('span', {}, 'Create a new exam for your class')),
+      h('div', { class: 'atlas-activity-header' },
+        h('div', {}, h('h2', {}, 'Class activity'), h('p', { class: 'muted small' }, 'Exams, drafts, and published work')),
+        h('button', { class: 'secondary', type: 'button', on: { click: () => go(`#/c/${s.id}/classwork`) } }, 'Open classwork')),
       feed.length ? feed.map((e) => h('button', { class: 'feed-item', type: 'button', on: { click: () => go(`#/c/${s.id}/e/${e.id}`) } },
         examIco(e), h('div', { class: 'txt' }, h('b', {}, `You ${e.status === 'published' ? 'posted a new exam' : 'created a draft exam'}: ${e.title}`),
           h('small', {}, `${dShort(postedAt(e))}${e.status === 'published' ? ` · ${e.submitted_count} of ${s.student_count} submitted` : ''}`)), chip(e)))
@@ -135,7 +267,7 @@ function classwork(body, s, mine, again) {
   for (const e of shown) { const k = e.topic || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
   const order = [...groups.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
   const create = dropdown([icon('add', 18), 'Create'], [
-    { label: 'Exam', run: () => go(`#/exam/new/${s.id}`) },
+    { label: 'Exam', run: () => requestCreateExam(s.id) },
     { label: 'Import exam XML', run: async () => {
       const f = await pickFile('.xml,application/xml,text/xml'); if (!f) return;
       try { const r = await post('/api/professor/exams-import', { section_id: s.id, xml: await readFile(f) }); toast(`Imported ${r.questions} questions`, 'ok'); go(`#/exam/${r.id}`); } catch (e) { fail(e); }

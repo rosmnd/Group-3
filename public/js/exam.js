@@ -34,7 +34,10 @@ function setSaveStatus(message, state = 'connected') {
 // ---------------- boot ----------------
 async function load() {
   try {
-    S = await api('GET', '/api/student/state');
+    const reviewExamId = new URLSearchParams(location.search).get('review');
+    S = await api('GET', reviewExamId
+      ? `/api/student/review/${encodeURIComponent(reviewExamId)}`
+      : '/api/student/state');
   } catch (e) {
     if (e.status === 401 || e.status === 403) {
       mount(app, h('div', { class: 'center-wrap' }, h('div', { class: 'card narrow' }, h('h2', {}, 'Session unavailable'),
@@ -78,6 +81,9 @@ function viewIntro() {
       h('li', {}, `Switching tabs or windows is recorded. More than ${S.exam.maxTabSwitches} switches ${S.exam.autoAction === 'submit' ? 'submits your exam automatically' : S.exam.autoAction === 'lock' ? 'locks your exam until a proctor releases it' : 'is reported to your professor'}.`),
       h('li', {}, 'Copy, paste, cut, print-screen, developer tools and right-click are blocked and recorded.'),
       h('li', {}, 'Your answers save automatically. If your connection drops, keep working; answers sync when it returns.')),
+    h('div', { class: 'alert info' },
+      h('h3', {}, 'Data Privacy Act and behavioral monitoring notice'),
+      h('p', {}, 'By beginning this exam, you acknowledge that the system may process session timing, browser focus/fullscreen events, network address changes, and anti-cheating events for academic integrity and audit purposes. Monitoring signals are reviewed by authorized staff and are not proof of misconduct by themselves.')),
     err, go)));
 }
 
@@ -103,9 +109,24 @@ function viewDone() {
     suspicion_threshold_exceeded: 'Your exam was submitted automatically after repeated rule violations.',
     submitted_by_proctor: 'Your proctor submitted your exam.',
   }[S.reason] || 'Your answers have been recorded.';
-  mount(app, h('div', { class: 'center-wrap' }, h('div', { class: 'card narrow' },
-    h('h1', {}, 'Exam submitted'), h('p', {}, why), h('p', { class: 'muted small' }, 'Your professor will release results. You may close this window.'),
-    h('a', { class: 'btn secondary', href: '/classroom.html' }, 'Back to Classroom'))));
+  const scoreInfo = S.scoreReleased
+    ? h('div',{class:'alert ok'},
+      h('b',{},'Score released: '),
+      `${S.scoreOverride != null ? S.scoreOverride : (S.score ?? '-')} / ${S.maxScore ?? '-'}`)
+    : h('p',{class:'muted small'},'Your score and review are waiting for professor release.');
+  const review = Array.isArray(S.review) ? h('div', { class: 'card' },
+    h('h2', {}, 'Post-submission review'),
+    ...S.review.map((q) => h('section', { class: 'review-item' },
+      h('h3', {}, q.prompt),
+      h('p', {}, `Your response: ${typeof q.response === 'object' ? JSON.stringify(q.response) : (q.response ?? 'No response')}`),
+      h('p', {}, `Answer: ${typeof q.answer === 'object' ? JSON.stringify(q.answer) : (Array.isArray(q.answer) ? q.answer.join(' / ') : String(q.answer ?? ''))}`),
+      q.explanation && h('p', { class: 'alert info' }, q.explanation),
+      h('p', { class: 'small muted' }, `${q.isCorrect ? 'Correct' : 'Needs review'} · ${q.awarded} / ${q.points} points`)))) : null;
+  mount(app, h('div', { class: 'center-wrap' },
+    h('div', { class: 'card narrow' },
+      h('h1', {}, 'Exam submitted'), h('p', {}, why), scoreInfo, h('p', { class: 'muted small' }, 'You may close this window.'),
+      h('a', { class: 'btn secondary', href: '/classroom.html' }, 'Back to Classroom')),
+    review));
 }
 
 // ---------------- exam view ----------------
@@ -168,23 +189,111 @@ function viewExam() {
 
   window.renderQ = () => {
     const q = S.questions[cur];
-    const typeLabel = { multiple_choice: 'Multiple choice', true_false: 'True or false', identification: 'Identification', short_answer: 'Short answer' }[q.type] || 'Question';
+    const typeLabel = { multiple_choice: 'Multiple choice', true_false: 'True or false', identification: 'Identification', short_answer: 'Short answer',
+      grid: 'Grid', matching: 'Matching', fill_blanks: 'Fill-in-the-Blanks', ordering: 'Ordering / Sequencing', enumeration: 'Enumeration',
+      paragraph: 'Paragraph / Essay', coding: 'Coding / Console', flowchart: 'Flowchart' }[q.type] || 'Question';
     const opts = q.options.map((o) => h('label', { class: `opt exam-option ${answers[q.id] === o.id ? 'sel' : ''}` },
       h('input', { type: 'radio', name: 'q' + q.id, value: o.id, checked: answers[q.id] === o.id, on: { change: () => setAnswer(q.id, o.id) } }),
       h('span', {}, o.text)));
-    const text = q.type === 'short_answer'
+    const text = q.type === 'short_answer' || (q.type === 'identification' && q.config.sentenceMode)
       ? h('textarea', { class: 'exam-text-answer', rows: 4, maxlength: 2000, on: { input: (e) => setAnswer(q.id, e.target.value, true) } }, answers[q.id] || '')
       : h('input', { class: 'exam-text-answer', type: 'text', maxlength: 500, autocomplete: 'off', value: answers[q.id] || '', on: { input: (e) => setAnswer(q.id, e.target.value, true) } });
+    let paragraphValue = answers[q.id] || '';
+    const paragraphHint = h('p', { class: 'small muted', role: 'status' },
+      `Maximum ${q.config.sentenceLimit || 'unlimited'} sentences · ${q.config.wordLimit || 'unlimited'} words`);
+    const paragraphText = q.type === 'paragraph' ? h('div', {},
+      h('textarea', {
+        class: 'exam-text-answer',
+        rows: 10,
+        maxlength: 20000,
+        on: { input: (e) => {
+          const value = e.target.value;
+          const words = value.trim() ? value.trim().split(/\s+/).length : 0;
+          const sentences = value.trim() ? value.split(/[.!?]+(?:\s|$)/).map((x) => x.trim()).filter(Boolean).length : 0;
+          if ((q.config.wordLimit && words > q.config.wordLimit) || (q.config.sentenceLimit && sentences > q.config.sentenceLimit)) {
+            e.target.value = paragraphValue;
+            paragraphHint.textContent = q.config.wordLimit && words > q.config.wordLimit
+              ? `Word limit reached (${q.config.wordLimit}). The extra text was not accepted.`
+              : `Sentence limit reached (${q.config.sentenceLimit}). The extra text was not accepted.`;
+            return;
+          }
+          paragraphValue = value;
+          paragraphHint.textContent = `Maximum ${q.config.sentenceLimit || 'unlimited'} sentences · ${q.config.wordLimit || 'unlimited'} words`;
+          setAnswer(q.id, value, true);
+        } },
+      }, paragraphValue), paragraphHint) : null;
+    const gridAnswer = answers[q.id] && typeof answers[q.id] === 'object' ? answers[q.id] : {};
+    const grid = q.type === 'grid' ? h('div', { class: 'grid-answer' },
+      (q.config.rows || []).map((row) => h('div', { class: 'grid-row' },
+        h('b', {}, row.text),
+        h('div', { class: 'row' }, (q.config.columns || []).map((column) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: !!(gridAnswer[row.id] || []).includes(column.id), on: { change: (e) => {
+            const next = { ...gridAnswer };
+            const selected = new Set(next[row.id] || []);
+            if (e.target.checked) selected.add(column.id); else selected.delete(column.id);
+            next[row.id] = [...selected];
+            setAnswer(q.id, next);
+          } } }),
+          h('span', {}, column.text))))))) : null;
+    const matchingAnswer = answers[q.id] && typeof answers[q.id] === 'object' ? answers[q.id] : {};
+    const matching = q.type === 'matching' ? h('div', { class: 'matching-answer' },
+      (q.config.left || []).map((left) => h('div', { class: 'row matching-row' },
+        h('b', { class: 'grow' }, left.text || left),
+        h('select', { on: { change: (e) => {
+          const next = { ...matchingAnswer };
+          next[left.id || left] = e.target.value;
+          setAnswer(q.id, next);
+        } } },
+          [h('option', { value: '' }, 'Choose match'),
+            ...(q.config.right || []).map((right) => h('option', { value: right.id || right, selected: matchingAnswer[left.id || left] === (right.id || right) }, right.text || right))])))) : null;
+    const fillBlanks = q.type === 'fill_blanks'
+      ? h('input', { class: 'exam-text-answer', type: 'text', maxlength: 1000, value: answers[q.id] || '', on: { input: (e) => setAnswer(q.id, e.target.value, true) } })
+      : null;
+    const orderingItems = Array.isArray(answers[q.id]) ? answers[q.id] : (q.config.items || []).slice();
+    const ordering = q.type === 'ordering'
+      ? h('div', { class: 'ordering-answer' },
+        h('p', { class: 'small muted' }, 'Choose the item at each step.'),
+        orderingItems.map((item, i) => h('label', { class: 'row' },
+          h('span', {}, `${i + 1}.`),
+          h('select', { on: { change: (e) => {
+            const next = [...orderingItems];
+            const from = next.indexOf(e.target.value);
+            if (from >= 0) [next[i], next[from]] = [next[from], next[i]];
+            setAnswer(q.id, next);
+            window.renderQ();
+          } } },
+            (q.config.items || []).map((option) => h('option', { value: option, selected: orderingItems[i] === option }, option)))))) : null;
+    const enumeration = q.type === 'enumeration'
+      ? h('textarea', { class: 'exam-text-answer', rows: 6, placeholder: 'Enter each item on a separate line.', on: { input: (e) => setAnswer(q.id, e.target.value.split(/\n|,/).map((x)=>x.trim()).filter(Boolean), true) } },
+        Array.isArray(answers[q.id]) ? answers[q.id].join('\n') : '')
+      : null;
+    const coding = q.type === 'coding' ? h('div', {},
+      h('p', { class: 'small muted' }, `Language: ${q.config.language === 'other' ? q.config.customLanguageName || 'Other' : q.config.language || 'python'}`),
+      h('textarea', { class: 'exam-text-answer code', rows: 12, on: { input: (e) => setAnswer(q.id, e.target.value, true) } }, answers[q.id] || q.config.starterCode || '')) : null;
+    const flowchart = q.type === 'flowchart' ? h('textarea', {
+      class: 'exam-text-answer',
+      rows: 8,
+      placeholder: 'Enter flowchart response as JSON: {"nodes":[],"edges":[]}',
+      on: { input: (e) => { try { setAnswer(q.id, JSON.parse(e.target.value)); } catch { /* keep text invalid until valid JSON */ } } },
+    }, typeof answers[q.id] === 'string' ? answers[q.id] : JSON.stringify(answers[q.id] || {}, null, 2)) : null;
     const isMarked = markedForReview.has(String(q.id));
     const answered = S.questions.filter((item) => Boolean(answers[item.id])).length;
     answeredCount.textContent = `${answered} / ${S.questions.length} answered`;
     mount(stage,
-      h('div', { class: 'exam-question-type' }, `Question ${String(cur + 1).padStart(2, '0')} · ${typeLabel}`),
+      h('div', { class: 'exam-question-type' }, `Question ${String(cur + 1).padStart(2, '0')} · ${q.part || 'Part I.'} · ${typeLabel}`),
       h('div', { class: 'qtext' }, q.prompt),
       h('p', { class: 'exam-question-hint' },
         q.type === 'identification' || q.type === 'short_answer' ? 'Enter your response.' : 'Choose one answer.',
         ` · ${q.points} ${Number(q.points) === 1 ? 'point' : 'points'}`),
-      q.type === 'identification' || q.type === 'short_answer' ? text : opts,
+      q.type === 'grid' ? grid
+        : q.type === 'matching' ? matching
+        : q.type === 'fill_blanks' ? fillBlanks
+        : q.type === 'ordering' ? ordering
+        : q.type === 'enumeration' ? enumeration
+        : q.type === 'paragraph' ? paragraphText
+        : q.type === 'coding' ? coding
+        : q.type === 'flowchart' ? flowchart
+        : q.type === 'identification' || q.type === 'short_answer' ? text : opts,
       h('div', { class: 'exam-question-actions' },
         h('button', {
           class: `secondary exam-review-button ${isMarked ? 'is-marked' : ''}`,
@@ -244,7 +353,7 @@ const persistLocal = () => { try { localStorage.setItem(cacheKey(), JSON.stringi
 
 async function flush() {
   if (saving || finished) return;
-  const items = Object.entries(dirty).map(([q, d]) => ({ q: Number(q), v: d.v == null ? null : String(d.v), seq: d.seq }));
+  const items = Object.entries(dirty).map(([q, d]) => ({ q: Number(q), v: d.v == null ? null : d.v, seq: d.seq }));
   if (!items.length) {
     setSaveStatus(`All answers saved at ${new Date(lastSavedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`,
       navigator.onLine ? 'connected' : 'offline');

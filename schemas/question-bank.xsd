@@ -38,7 +38,11 @@
             </xs:sequence>
           </xs:complexType>
         </xs:element>
+        <xs:element name="answerJson" type="xs:string"/>
       </xs:choice>
+      <xs:element name="explanation" type="xs:string" minOccurs="0"/>
+      <xs:element name="config" type="xs:string" minOccurs="0"/>
+      <xs:element name="answerJson" type="xs:string" minOccurs="0"/>
     </xs:sequence>
     <xs:attribute name="type" use="required">
       <xs:simpleType>
@@ -47,6 +51,14 @@
           <xs:enumeration value="true_false"/>
           <xs:enumeration value="identification"/>
           <xs:enumeration value="short_answer"/>
+          <xs:enumeration value="grid"/>
+          <xs:enumeration value="paragraph"/>
+          <xs:enumeration value="coding"/>
+          <xs:enumeration value="flowchart"/>
+          <xs:enumeration value="matching"/>
+          <xs:enumeration value="fill_blanks"/>
+          <xs:enumeration value="ordering"/>
+          <xs:enumeration value="enumeration"/>
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>

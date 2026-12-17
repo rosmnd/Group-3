@@ -7,7 +7,7 @@ const config = require('../config');
 const audit = require('../services/audit');
 const attempts = require('../services/attempts');
 const password = require('../lib/password');
-const { ApiError, wrap, parse, notFound, conflict, bad } = require('../lib/errors');
+const { ApiError, wrap, parse, notFound, conflict, forbidden, bad } = require('../lib/errors');
 const {
   ACCOUNT_COOKIE, STUDENT_COOKIE, cookieOpts, clientIp, fingerprint, issueAccountSession, accountAuth, issueStudentSession,
 } = require('../middleware/auth');
@@ -54,7 +54,7 @@ router.post('/password', wrap(async (req, res) => {
 
 // ---------- Classes ----------
 const CLASS_SQL = `
-  SELECT s.id, s.name AS section, c.code AS course_code, c.title AS course_title, t.name AS term_name,
+  SELECT s.id, s.name AS section, s.join_open, c.code AS course_code, c.title AS course_title, t.name AS term_name, t.academic_year,
          u.full_name AS professor_name, en.source
   FROM enrollments en JOIN sections s ON s.id = en.section_id JOIN courses c ON c.id = s.course_id
   JOIN terms t ON t.id = s.term_id LEFT JOIN users u ON u.id = s.professor_id`;
@@ -72,8 +72,25 @@ router.get('/classes', wrap(async (req, res) => {
 
 router.post('/join', joinLimiter, wrap(async (req, res) => {
   const { code } = parse(z.object({ code: z.string().trim().min(3).max(20) }), req.body);
-  const sec = await db.one('SELECT id FROM sections WHERE join_code = $1', [code.toUpperCase().replace(/\s|-/g, '')]);
+  const sec = await db.one(
+    `SELECT s.id, s.join_open, s.course_id, COALESCE(t.academic_year,t.id::text) AS academic_year
+     FROM sections s JOIN terms t ON t.id=s.term_id WHERE s.join_code=$1`,
+    [code.toUpperCase().replace(/\s|-/g, '')]);
   if (!sec) throw notFound('Class not found. Check the code with your professor.');
+  const exact = await db.one(
+    'SELECT 1 FROM enrollments WHERE student_id=$1 AND section_id=$2',
+    [req.account.id, sec.id]);
+  if (!exact && !sec.join_open) throw forbidden('This class is closed and is not accepting new student joins.');
+  if (!exact) {
+    const duplicate = await db.one(
+      `SELECT s.id, s.name
+       FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN terms t ON t.id=s.term_id
+       WHERE e.student_id=$1 AND s.course_id=$2
+         AND COALESCE(t.academic_year,t.id::text)=$3
+         AND s.id<>$4 LIMIT 1`,
+      [req.account.id, sec.course_id, sec.academic_year, sec.id]);
+    if (duplicate) throw conflict('You are already enrolled in the same subject for this academic year. Choose a different subject or academic year.');
+  }
   const ins = await db.query(
     `INSERT INTO enrollments(student_id, section_id, source) VALUES ($1,$2,'join') ON CONFLICT DO NOTHING RETURNING section_id`, [req.account.id, sec.id]);
   if (ins.length) await audit.log({ id: req.account.id, role: 'student' }, 'class.join', 'section', sec.id, { student_no: req.account.student_no }, clientIp(req));
@@ -112,7 +129,7 @@ function workStatus(x, now = Date.now()) {
 
 const WORK_SQL = `
   SELECT e.id, e.title, e.topic, e.section_id, e.published_at, e.start_at, e.end_at, e.duration_min,
-         a.status AS attempt_status, a.submitted_at,
+         a.status AS attempt_status, a.submitted_at, a.score_released_at, a.score_release_status,
          c.title AS course_title, c.code AS course_code, s.name AS section, u.full_name AS professor_name
   FROM exams e JOIN enrollments en ON en.section_id = e.section_id AND en.student_id = $1
   JOIN sections s ON s.id = e.section_id JOIN courses c ON c.id = s.course_id LEFT JOIN users u ON u.id = s.professor_id
@@ -143,12 +160,21 @@ async function examFor(student, examId) {
 
 router.get('/exams/:id', wrap(async (req, res) => {
   const e = await examFor(req.account, idParam(req.params.id));
-  const a = await db.one('SELECT status, submitted_at FROM attempts WHERE exam_id = $1 AND student_id = $2', [e.id, req.account.id]);
+  const a = await db.one(
+    `SELECT status,submitted_at,score_released_at,score_release_status,score,score_override,max_score
+     FROM attempts WHERE exam_id=$1 AND student_id=$2`,
+    [e.id, req.account.id]);
   const status = workStatus({ ...e, attempt_status: a?.status });
+  const released = !!a?.score_released_at;
   res.json({
     id: e.id, title: e.title, instructions: e.instructions, topic: e.topic, published_at: e.published_at, start_at: e.start_at, end_at: e.end_at,
     duration_min: e.duration_min, max_tab_switches: e.max_tab_switches, auto_action: e.auto_action, section_id: e.section_id,
     course_title: e.course_title, section: e.section, professor_name: e.professor_name, status, submitted_at: a?.submitted_at || null,
+    scoreReleased: released, scoreReleaseStatus: released ? 'released' : 'draft',
+    ...(released ? {
+      score: a?.score_override != null ? a.score_override : a?.score,
+      maxScore: a?.max_score || null,
+    } : {}),
     requiresCode: status === 'assigned' && (await attempts.activeCodes(e.id)).length > 0,
   });
 }));

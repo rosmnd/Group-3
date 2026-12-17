@@ -93,7 +93,7 @@ export function formModal(title, fields, initial, onSubmit, { wide = false, subm
       inputs[f.name] = { el: input, f };
       return h('label', { class: 'check' }, input, f.label);
     } else {
-      input = h('input', { type: f.type || 'text', value: v ?? '', required: f.required, autocomplete: 'off', min: f.min, max: f.max, step: f.step });
+      input = h('input', { type: f.type || 'text', value: v ?? '', required: f.required, autocomplete: 'off', min: f.min, max: f.max, step: f.step, placeholder: f.placeholder });
     }
     inputs[f.name] = { el: input, f };
     return h('div', {}, h('label', {}, f.label), input, f.hint && h('div', { class: 'muted small' }, f.hint));
@@ -126,6 +126,16 @@ export function fmtMs(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
   return (hh ? `${hh}:${String(mm).padStart(2, '0')}` : String(mm)) + `:${String(ss).padStart(2, '0')}`;
+}
+
+export function loadingPanel(message = 'Loading...') {
+  return h('div', { class: 'loading-panel', role: 'status', 'aria-live': 'polite' },
+    h('span', { class: 'loading-spinner', 'aria-hidden': 'true' }),
+    h('span', {}, message));
+}
+
+export function emptyPanel(title, message) {
+  return h('div', { class: 'empty-panel' }, h('h3', {}, title), h('p', { class: 'muted' }, message));
 }
 
 export function table(cols, rows, empty = 'Nothing here yet.') {

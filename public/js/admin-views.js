@@ -52,9 +52,9 @@ export const adminViews = {
     mount(root, h('h1', {}, 'Academic terms'), h('div', { id: 'c' }));
     await crudView(root.querySelector('#c'), {
       title: 'Terms', path: 'terms', newLabel: 'New term',
-      fields: [{ name: 'name', label: 'Name', required: true }, { name: 'start_date', label: 'Start date', type: 'date' }, { name: 'end_date', label: 'End date', type: 'date' }],
+      fields: [{ name: 'name', label: 'Name', required: true }, { name: 'academic_year', label: 'Academic year', placeholder: '2025-2026' }, { name: 'start_date', label: 'Start date', type: 'date' }, { name: 'end_date', label: 'End date', type: 'date' }],
       beforeSave: (v) => ({ ...v, start_date: v.start_date || null, end_date: v.end_date || null }),
-      cols: [{ label: 'Name', key: 'name' }, { label: 'Start', render: (r) => (r.start_date || '').toString().slice(0, 10) }, { label: 'End', render: (r) => (r.end_date || '').toString().slice(0, 10) }],
+      cols: [{ label: 'Name', key: 'name' }, { label: 'Academic year', key: 'academic_year' }, { label: 'Start', render: (r) => (r.start_date || '').toString().slice(0, 10) }, { label: 'End', render: (r) => (r.end_date || '').toString().slice(0, 10) }],
     });
   },
 
@@ -81,10 +81,15 @@ export const adminViews = {
         ];
       },
       cols: [
-        { label: 'Term', key: 'term_name' }, { label: 'Course', render: (r) => `${r.course_code} ${r.course_title}` }, { label: 'Section', key: 'name' },
-        { label: 'Professor', render: (r) => r.professor_name || h('span', { class: 'muted' }, 'unassigned') }, { label: 'Class code', render: (r) => h('b', { class: 'mono' }, r.join_code) }, { label: 'Students', key: 'student_count' },
+        { label: 'Term', key: 'term_name' }, { label: 'Academic year', key: 'academic_year' }, { label: 'Course', render: (r) => `${r.course_code} ${r.course_title}` }, { label: 'Section', key: 'name' },
+        { label: 'Professor', render: (r) => r.professor_name || h('span', { class: 'muted' }, 'unassigned') }, { label: 'Class code', render: (r) => h('div', {}, h('b', { class: 'mono' }, r.join_code), h('span', { class: 'muted small' }, r.join_open ? ' · Open' : ' · Closed')) }, { label: 'Students', key: 'student_count' },
       ],
-      extra: (r) => h('div', { class: 'row' }, btn('Roster', () => adminViews.roster(r)), btn('New code', async () => { if (await confirmBox('New class code', 'The old code stops working for new students.', 'Generate', 'primary')) { try { await post(`/api/admin/sections/${r.id}/reset-code`); toast('New code generated', 'ok'); adminViews.sections(document.querySelector('.main')); } catch (e) { fail(e); } } })),
+      extra: (r) => h('div', { class: 'row' },
+        btn('Roster', () => adminViews.roster(r)),
+        btn(r.join_open ? 'Close joins' : 'Open joins', async () => {
+          try { await post(`/api/admin/sections/${r.id}/join-state`, { open: !r.join_open }); toast(r.join_open ? 'Class joins closed' : 'Class joins opened', 'ok'); adminViews.sections(document.querySelector('.main')); } catch (e) { fail(e); }
+        }),
+        btn('New code', async () => { if (await confirmBox('New class code', 'The old code stops working for new students.', 'Generate', 'primary')) { try { await post(`/api/admin/sections/${r.id}/reset-code`); toast('New code generated', 'ok'); adminViews.sections(document.querySelector('.main')); } catch (e) { fail(e); } } })),
     });
   },
 

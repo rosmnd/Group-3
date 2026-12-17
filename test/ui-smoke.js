@@ -99,15 +99,15 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     await login(prof, 'prof@atlas.test', 'Prof#123456');
     await prof.waitForSelector('.cls-card');
     const pcard = await prof.$eval('.cls-card', (e) => e.innerText);
-    ok(/Information Assurance/.test(pcard) && /CS301A/.test(pcard) && /5 students/.test(pcard), 'professor home is a grid of class cards with the class code');
+    ok(/Information Assurance/.test(pcard) && /IT108A/.test(pcard) && /5 students/.test(pcard), 'professor home is a grid of class cards with the class code');
     ok((await prof.$$eval('.cr-side .navclass', (n) => n.length)) === 1, 'sidebar lists the taught class');
     await prof.screenshot({ path: 'test/screens-prof-home.png' });
     await prof.evaluate(() => { location.hash = '#/c/1'; });
     await prof.waitForSelector('.banner');
     ok((await prof.$$eval('.cr-tab', (n) => n.map((x) => x.textContent))).join() === 'Stream,Classwork,People', 'class page has Stream / Classwork / People tabs');
     await hasText(prof, 'Create a new exam for your class');
-    await hasText(prof, 'You posted a new exam: CS301 Quiz 1');
-    await hasText(prof, 'CS301A');
+    await hasText(prof, 'You posted a new exam: IT 108 Quiz 1');
+    await hasText(prof, 'IT108A');
     ok(true, 'stream shows class code card, upcoming and the posted-exam feed');
     await prof.screenshot({ path: 'test/screens-prof-stream.png' });
     await clickText(prof, '.cr-tab', 'Classwork');
@@ -120,18 +120,18 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     ok(true, 'people tab lists teacher and students');
     await prof.evaluate(() => { location.hash = '#/c/1/classwork'; });
     await prof.waitForSelector('.work-row');
-    await clickText(prof, '.work-row', 'CS301 Quiz 1');
+    await clickText(prof, '.work-row', 'IT 108 Quiz 1');
     await hasText(prof, 'Exam status'); await hasText(prof, 'Open live monitor'); await hasText(prof, 'Do not leave fullscreen');
     await prof.screenshot({ path: 'test/screens-prof-exam.png' });
     ok(true, 'exam page shows status counts and actions');
     await prof.evaluate(() => { location.hash = '#/exam/new/1'; });
     await hasText(prof, 'Anti-cheating');
-    ok(await prof.$eval('select', (s) => s.options[s.selectedIndex].text.includes('CS301')), 'new exam from a class presets that class');
+    ok(await prof.$eval('select', (s) => s.options[s.selectedIndex].text.includes('IT 108')), 'new exam from a class presets that class');
     await prof.screenshot({ path: 'test/screens-prof-editor.png' });
     await prof.evaluate(() => { location.hash = '#/calendar'; });
     await prof.waitForSelector('.cal');
     await prof.evaluate(() => { location.hash = '#/exams'; });
-    await hasText(prof, 'All exams'.slice(0, 0) + 'CS301 Midterm');
+    await hasText(prof, 'All exams'.slice(0, 0) + 'IT 108 Midterm');
     await prof.evaluate(() => { location.hash = '#/live/1'; });
     await hasText(prof, 'Maria Santos');
     ok(true, 'live monitor shows roster');
@@ -168,7 +168,7 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
     const tabs = await stu.$$eval('.cr-tab', (n) => n.map((x) => x.textContent));
     ok(tabs.join() === 'Stream,Classwork,People', 'tabs: ' + tabs.join('/'));
     await hasText(stu, 'Upcoming');
-    await hasText(stu, 'Prof. Ada Reyes posted a new exam: CS301 Quiz 1');
+    await hasText(stu, 'Prof. Ada Reyes posted a new exam: IT 108 Quiz 1');
     ok(true, 'stream shows professor post feed and Upcoming card');
     await stu.screenshot({ path: 'test/screens-stream.png' });
     await clickText(stu, '.cr-tab', 'Classwork');
@@ -185,8 +185,8 @@ const clickText = (page, sel, text) => page.evaluate((s, t) => {
 
     // ---- Exam details and taking the exam ----
     await stu.evaluate(() => { location.hash = '#/c/1/classwork'; });
-    await hasText(stu, 'CS301 Quiz 1');
-    await clickText(stu, '.work-row', 'CS301 Quiz 1');
+    await hasText(stu, 'IT 108 Quiz 1');
+    await clickText(stu, '.work-row', 'IT 108 Quiz 1');
     await hasText(stu, 'Do not leave fullscreen');
     await hasText(stu, 'Deadline');
     ok(true, 'exam details show deadline and instructions');

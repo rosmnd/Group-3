@@ -22,7 +22,7 @@ Everyone signs in on the same screen at `/`. Students use their Student ID, staf
 |---|---|
 | Administrator | `admin@atlas.test` / `Admin#12345` |
 | Professor | `prof@atlas.test` or `prof2@atlas.test` / `Prof#123456` |
-| Student | Student ID `2024-0001` to `2024-0005` / `Student#123` (0001 = Juan Dela Cruz). Enrolled in CS301; use **+** and class code `IT107B` to join a second class |
+| Student | Student ID `2024-0001` to `2024-0005` / `Student#123` (0001 = Juan Dela Cruz). Enrolled in IT 108; use **+** and class code `IT107B` to join a second class |
 
 ## What is where
 

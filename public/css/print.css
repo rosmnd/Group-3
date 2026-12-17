@@ -12,6 +12,46 @@ header td { padding: 3px 0; }
 .opts { list-style: none; margin: 0; padding-left: 20px; }
 .opts li { margin: 3px 0; } .box { display: inline-block; width: 11px; height: 11px; border: 1px solid #000; margin-right: 8px; vertical-align: -1px; }
 .line { border-bottom: 1px solid #000; height: 22px; margin-left: 20px; }
+.response-hint { margin: 4px 0 7px; font: 9pt system-ui, sans-serif; color: #333; }
+.answer-blank { margin: 8px 0; }
+.answer-blank span { display: inline-block; min-width: 62mm; border-bottom: 1px solid #000; }
+.grid-print, .matching-print, .matching-key { width: 100%; border-collapse: collapse; margin: 7px 0; font-size: 10pt; }
+.grid-print th, .grid-print td, .matching-print th, .matching-print td, .matching-key th, .matching-key td {
+  border: 1px solid #555; padding: 5px 7px; text-align: left;
+}
+.grid-print td { width: 12mm; height: 10mm; text-align: center; }
+.grid-print td .box { margin: 0; }
+.check-mark { font: bold 13pt system-ui, sans-serif; }
+.matching-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12mm; }
+.matching-columns h4 { margin: 4px 0; font: bold 10pt system-ui, sans-serif; }
+.matching-options { padding-left: 20px; }
+.matching-options li { margin: 5px 0; }
+.matching-print th { width: 75%; }
+.matching-print td { width: 25%; }
+.code-head { margin: 6px 0; font: 10pt system-ui, sans-serif; }
+.starter-code, .code-solution, .flowchart-key {
+  white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #777; padding: 8px; font: 9pt/1.5 Consolas, monospace;
+}
+.code-response { border: 1px solid #777; padding: 5px 8px; }
+.code-response .line, .essay-lines .line { height: 22px; margin-left: 0; }
+.essay-lines { margin-top: 6px; }
+.flowchart-structure { margin: 6px 0; font-size: 9pt; }
+.flowchart-structure ul { margin: 3px 0 7px; padding-left: 22px; }
+.flowchart-box { display: grid; place-items: start; min-height: 65mm; margin-top: 7px; border: 1px solid #555; padding: 8px; font: 9pt system-ui, sans-serif; color: #555; }
+.ordering-bank { margin: 6px 0; }
+.ordering-bank ul { columns: 2; padding-left: 20px; }
+.ordering-slots, .enumeration-lines { padding-left: 26px; }
+.ordering-slots li, .enumeration-lines li { min-height: 23px; padding-left: 4px; }
+.ordering-slots span, .enumeration-lines span { display: inline-block; width: 75mm; border-bottom: 1px solid #000; }
+.key-answer { margin: 5px 0; }
+.key-answer ul, .key-answer ol { margin: 4px 0; }
+.explanation, .reference-answer { margin-top: 5px; font-size: 10pt; }
 .wm { position: absolute; left: -10%; width: 120%; text-align: center; transform: rotate(-30deg); font: bold 15pt system-ui, sans-serif; color: rgba(0, 0, 0, .07); white-space: nowrap; z-index: 1; pointer-events: none; }
 .wm1 { top: 8%; } .wm2 { top: 24%; } .wm3 { top: 40%; } .wm4 { top: 56%; } .wm5 { top: 72%; } .wm6 { top: 88%; }
-@media print { body { background: #fff; } .noprint { display: none; } .page { margin: 0; width: auto; min-height: 0; padding: 0; box-shadow: none; } @page { size: A4; margin: 14mm; } }
+@media print {
+  body { background: #fff; }
+  .noprint { display: none; }
+  .page { margin: 0; width: auto; min-height: 0; padding: 0; box-shadow: none; }
+  .matching-columns { gap: 8mm; }
+  @page { size: A4; margin: 14mm; }
+}

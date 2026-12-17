@@ -13,6 +13,21 @@ function allow(id) {
 }
 
 const clip = (v, n) => String(v ?? '').slice(0, n);
+const STATUS_LABELS = {
+  online: 'Online / Active',
+  idle: 'Idle',
+  offline: 'Offline',
+  flagged: 'Flagged / Caught',
+  locked: 'Locked',
+  submitted: 'Completed / Submitted',
+  joined: 'Joined',
+  not_started: 'Not Started',
+};
+const statusLabel = (status) => STATUS_LABELS[status] || String(status || 'Unknown');
+const RULE_BREACH_REASONS = new Set(['max_tab_switches_exceeded', 'suspicion_threshold_exceeded']);
+const isFlagged = (row, r) => Number(row.suspicion || 0) >= r.scoring.flagThreshold ||
+  RULE_BREACH_REASONS.has(row.submit_reason);
+
 function cleanDetail(d) {
   d = d && typeof d === 'object' ? d : {};
   const out = {};
@@ -86,20 +101,25 @@ async function snapshot(exam) {
             (SELECT count(*)::int FROM answers an WHERE an.attempt_id = a.id AND COALESCE(an.response->>'v','') <> '') AS answered
      FROM enrollments en JOIN students s ON s.id = en.student_id LEFT JOIN attempts a ON a.student_id = s.id AND a.exam_id = $1
      WHERE en.section_id = $2 ORDER BY s.full_name`, [exam.id, exam.section_id]);
-  const students = rows.map((x) => ({
-    studentId: x.student_id, studentNo: x.student_no, name: x.full_name, attemptId: x.attempt_id,
-    status: computeStatus(x, r, now), attemptStatus: x.status || null, suspicion: x.suspicion || 0, tabSwitches: x.tab_switches || 0,
-    progress: total && x.answered ? Math.round((x.answered / total) * 100) : 0, answered: x.answered || 0, totalQuestions: total,
-    elapsedSec: x.started_at ? Math.round(((x.submitted_at ? new Date(x.submitted_at).getTime() : now) - new Date(x.started_at).getTime()) / 1000) : 0,
-    remainingMs: x.status === 'in_progress' ? attempts.remainingMs(x, now) : null,
-    ip: x.ip, reason: x.submit_reason, sessionHeld: !!x.attempt_id && x.status !== 'submitted',
-  }));
+  const students = rows.map((x) => {
+    const status = computeStatus(x, r, now);
+    return {
+      studentId: x.student_id, studentNo: x.student_no, name: x.full_name, attemptId: x.attempt_id,
+      status, statusLabel: statusLabel(status),
+      flagged: isFlagged(x, r),
+      attemptStatus: x.status || null, suspicion: x.suspicion || 0, tabSwitches: x.tab_switches || 0,
+      progress: total && x.answered ? Math.round((x.answered / total) * 100) : 0, answered: x.answered || 0, totalQuestions: total,
+      elapsedSec: x.started_at ? Math.round(((x.submitted_at ? new Date(x.submitted_at).getTime() : now) - new Date(x.started_at).getTime()) / 1000) : 0,
+      remainingMs: x.status === 'in_progress' ? attempts.remainingMs(x, now) : null,
+      ip: x.ip, reason: x.submit_reason, sessionHeld: !!x.attempt_id && x.status !== 'submitted',
+    };
+  });
   const ev = await db.query(
     `SELECT e.id, e.type, e.severity, e.weight, e.created_at AS at, a.id AS attempt_id, s.student_no, s.full_name AS name
      FROM events e JOIN attempts a ON a.id = e.attempt_id JOIN students s ON s.id = a.student_id
      WHERE a.exam_id = $1 ORDER BY e.id DESC LIMIT 50`, [exam.id]);
   const counts = students.reduce((m, s) => ((m[s.status] = (m[s.status] || 0) + 1), m), {});
-  return { serverNow: now, exam: { id: exam.id, title: exam.title, section_id: exam.section_id }, counts, students, events: ev };
+  return { serverNow: now, flagThreshold: r.scoring.flagThreshold, exam: { id: exam.id, title: exam.title, section_id: exam.section_id }, counts, students, events: ev };
 }
 
-module.exports = { recordEvent, snapshot, computeStatus };
+module.exports = { recordEvent, snapshot, computeStatus, statusLabel, isFlagged };

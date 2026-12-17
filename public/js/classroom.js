@@ -1,6 +1,6 @@
 // Student portal (Classroom-style). Hash routes:
 //   #/  home    #/calendar    #/todo    #/c/:id[/classwork|/people]    #/c/:id/e/:examId
-import { h, api, get, post, del, setCsrf, mount, toast, fail, formModal, confirmBox, $ } from './common.js';
+import { h, api, get, post, del, setCsrf, mount, toast, fail, formModal, confirmBox, $, loadingPanel } from './common.js';
 import { icon } from './icons.js';
 import { avatar, colorOf, letterAvatar } from './ui.js';
 import { initTheme, createThemeToggle } from './theme.js';
@@ -68,7 +68,7 @@ function renderSide(route) {
 const avatarLetter = (c) => letterAvatar(c.course_title, c.id);
 
 function joinDialog() {
-  formModal('Join class', [{ name: 'code', label: 'Class code', required: true, hint: 'Ask your professor for the class code, then enter it here. Codes are 7 letters or numbers.' }], {},
+  formModal('Join class', [{ name: 'code', label: 'Class code', required: true, placeholder: 'Example: IT107B', hint: 'Ask your professor for the class code. If the class is closed or you are already enrolled in that subject, the page will explain what to do.' }], {},
     async (v) => {
       const r = await post('/api/portal/join', { code: v.code });
       await loadData();
@@ -209,18 +209,21 @@ async function peopleTab(body, c) {
 
 // ---------------- exam details ----------------
 async function viewExam(c, eid) {
+  mount(els.main, loadingPanel('Loading exam details...'));
   const e = await get(`/api/portal/exams/${eid}`);
   const code = h('input', { placeholder: 'Exam access code', maxlength: 30, autocomplete: 'off' });
   const err = h('div', { class: 'alert err hidden' });
   const start = h('button', { class: 'big', type: 'button', on: { click: async () => {
-    start.disabled = true; err.classList.add('hidden');
+    start.disabled = true; start.textContent = e.status === 'in_progress' ? 'Resuming exam...' : 'Preparing exam...'; err.classList.add('hidden');
     try { await post(`/api/portal/exams/${e.id}/start`, { code: code.value || undefined }); location.href = '/exam.html'; }
-    catch (x) { err.textContent = x.message; err.classList.remove('hidden'); start.disabled = false; }
-  } } }, e.status === 'in_progress' ? 'Resume exam' : 'Start exam');
+    catch (x) { err.textContent = x.message; err.classList.remove('hidden'); start.disabled = false; start.textContent = e.status === 'in_progress' ? 'Resume exam' : 'Begin exam'; }
+  } } }, e.status === 'in_progress' ? 'Resume exam' : 'Begin exam');
   let action;
   if (e.status === 'assigned' || e.status === 'in_progress') action = [e.requiresCode && h('div', {}, code), err, start];
   else if (e.status === 'upcoming') action = h('p', { class: 'muted' }, `Opens ${dLong(e.start_at)}`);
-  else if (e.status === 'submitted') action = h('p', { class: 'muted' }, `You submitted this exam${e.submitted_at ? ' on ' + dLong(e.submitted_at) : ''}. Your professor will release results.`);
+  else if (e.status === 'submitted') action = e.scoreReleased
+    ? h('div', { class: 'alert ok' }, h('b', {}, `Score released: ${e.score ?? '-'} / ${e.maxScore ?? '-'}`), h('p', { class: 'small' }, 'Open the exam to review answers and explanations.'), h('a', { class: 'btn secondary', href: `/exam.html?review=${encodeURIComponent(e.id)}` }, 'View released review'))
+    : h('div', { class: 'alert info' }, h('b', {}, 'Submitted'), h('p', { class: 'small' }, `Submitted${e.submitted_at ? ' on ' + dLong(e.submitted_at) : ''}. Your score and review are waiting for professor release.`));
   else action = h('p', { class: 'muted' }, 'This exam is closed and was not submitted.');
   const autoText = { submit: 'submits your exam automatically', lock: 'locks your exam until a proctor releases it', none: 'is reported to your professor' }[e.auto_action];
   mount(els.main, h('div', { class: 'cr-content' }, h('div', { class: 'exam-page' },
@@ -230,8 +233,12 @@ async function viewExam(c, eid) {
       h('div', { class: 'exam-meta' }, h('span', {}, 'Deadline: ', h('b', {}, dLong(e.end_at))), h('span', {}, 'Time limit: ', h('b', {}, `${e.duration_min} minutes`))),
       h('div', { class: 'exam-rule' }),
       h('div', { class: 'exam-instr' }, e.instructions || 'No instructions were provided.'),
+      h('div', { class: 'alert info' },
+        h('h3', {}, 'Data Privacy Act and monitoring notice'),
+        h('p', {}, 'This assessment may record browser activity, focus and fullscreen changes, network address changes, session timing, and other integrity events for human review. Data is used for academic integrity, reporting, and audit purposes. No automated result penalty should be treated as proof of misconduct.')),
       h('p', { class: 'back-link' }, h('a', { class: 'link-btn', href: `#/c/${c.id}/classwork` }, icon('chevronLeft', 18), 'Back to classwork'))),
     h('aside', { class: 'work-card' }, h('h3', {}, 'Your work', chip(e.status)), action,
+      e.scoreReleased && h('div',{class:'alert ok'},`Score released: ${e.score ?? '-'} / ${e.maxScore ?? '-'}`),
       h('ul', {}, h('li', {}, 'The exam runs in fullscreen and is monitored.'), h('li', {}, 'Copy, paste, right-click and developer tools are blocked and recorded.'),
         h('li', {}, `More than ${e.max_tab_switches} tab switches ${autoText}.`), h('li', {}, 'The timer starts when you begin and cannot be paused.'))))));
 }

@@ -3,7 +3,26 @@ const { z } = require('zod');
 const attempts = require('../services/attempts');
 const monitor = require('../services/monitor');
 const { wrap, parse } = require('../lib/errors');
-const { clientIp, studentAuth } = require('../middleware/auth');
+const db = require('../db');
+const { ApiError } = require('../lib/errors');
+const { clientIp, accountAuth, studentAuth } = require('../middleware/auth');
+
+// Read-only released-attempt review for the signed-in student account.
+// This intentionally does not require or create an active exam session.
+router.get('/review/:examId', accountAuth, wrap(async (req, res) => {
+  const examId = Number(req.params.examId);
+  if (!Number.isInteger(examId) || examId < 1) throw new ApiError(400, 'Invalid exam');
+  const attempt = await db.one(
+    `SELECT a.* FROM attempts a
+     JOIN exams e ON e.id=a.exam_id
+     JOIN enrollments en ON en.section_id=e.section_id AND en.student_id=$1
+     WHERE a.exam_id=$2 AND a.student_id=$1
+       AND e.status='published' AND a.status='submitted'`,
+    [req.account.id, examId]);
+  if (!attempt) throw new ApiError(404, 'Submitted attempt not found');
+  if (!attempt.score_released_at) throw new ApiError(403, 'Score has not been released');
+  res.json({ csrf: req.csrf, ...(await attempts.getState(attempt)) });
+}));
 
 router.get('/state', studentAuth, wrap(async (req, res) => {
   res.json({ csrf: req.csrf, ...(await attempts.getState(req.attempt)) });
@@ -16,7 +35,7 @@ router.post('/start', studentAuth, wrap(async (req, res) => {
 }));
 
 router.put('/answers', studentAuth, wrap(async (req, res) => {
-  const { answers } = parse(z.object({ answers: z.array(z.object({ q: z.number(), v: z.union([z.string(), z.null()]), seq: z.number() })).max(100) }), req.body);
+  const { answers } = parse(z.object({ answers: z.array(z.object({ q: z.number(), v: z.any(), seq: z.number() })).max(100) }), req.body);
   const r = await attempts.saveAnswers(req.attempt, answers);
   res.json({ ...r, remainingMs: attempts.remainingMs(req.attempt), serverNow: Date.now() });
 }));

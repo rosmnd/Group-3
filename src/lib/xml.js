@@ -66,15 +66,26 @@ function questionToXml(q, ind = '  ') {
       `${ind}    <option${attrs({ id: o.id, correct: o.id === q.answer ? 'true' : 'false' })}>${esc(o.text)}</option>\n`).join('') + `${ind}  </options>\n`;
   } else if (q.type === 'true_false') {
     body += `${ind}  <trueFalse>${q.answer}</trueFalse>\n`;
+  } else if (q.type === 'grid' || q.type === 'matching' || q.type === 'flowchart') {
+    body += '';
   } else {
-    body += `${ind}  <acceptedAnswers>\n` + q.answer.map((a) => `${ind}    <answer>${esc(a)}</answer>\n`).join('') + `${ind}  </acceptedAnswers>\n`;
+    const answers = Array.isArray(q.answer) ? q.answer : (q.answer && typeof q.answer === 'object' ? [] : [q.answer]);
+    body += `${ind}  <acceptedAnswers>\n` + answers.filter((a) => a != null).map((a) => `${ind}    <answer>${esc(a)}</answer>\n`).join('') + `${ind}  </acceptedAnswers>\n`;
   }
+  if (q.explanation) body += `${ind}  <explanation>${esc(q.explanation)}</explanation>\n`;
+  if (q.config && Object.keys(q.config).length) body += `${ind}  <config>${esc(JSON.stringify(q.config))}</config>\n`;
+  if (q.answer && typeof q.answer === 'object' && !Array.isArray(q.answer)) body += `${ind}  <answerJson>${esc(JSON.stringify(q.answer))}</answerJson>\n`;
   return `${ind}<question${attrs({ type: q.type, topic: q.topic, difficulty: q.difficulty, points: q.points })}>\n${body}${ind}</question>\n`;
 }
 
 function questionFromNode(n) {
   const type = n['@_type'];
-  const base = { type, topic: n['@_topic'], difficulty: n['@_difficulty'], points: n['@_points'] ?? 1, prompt: txt(n.prompt) };
+  let config = {};
+  if (n.config) { try { config = JSON.parse(txt(n.config)); } catch { throw bad('Question config must be valid JSON'); } }
+  let answerJson = undefined;
+  if (n.answerJson) { try { answerJson = JSON.parse(txt(n.answerJson)); } catch { throw bad('Question answerJson must be valid JSON'); } }
+  const base = { type, topic: n['@_topic'], difficulty: n['@_difficulty'], points: n['@_points'] ?? 1,
+    prompt: txt(n.prompt), explanation: txt(n.explanation), config, answer: answerJson };
   if (type === 'multiple_choice') {
     const opts = (n.options?.option || []).map((o) => ({ id: o['@_id'], text: txt(o), correct: bool(o['@_correct']) }));
     const correct = opts.filter((o) => o.correct);
@@ -85,6 +96,15 @@ function questionFromNode(n) {
     if (n.trueFalse === undefined) throw bad('true_false question needs <trueFalse>');
     return normalizeQuestion({ ...base, answer: bool(n.trueFalse) });
   }
+  if (type === 'grid') {
+    return normalizeQuestion({ ...base, rows: config.rows, columns: config.columns, answer: answerJson || {} });
+  }
+  if (type === 'matching') {
+    return normalizeQuestion({ ...base, config, answer: answerJson || {} });
+  }
+  if (type === 'paragraph') return normalizeQuestion({ ...base, answer: n.acceptedAnswers?.answer ? (n.acceptedAnswers.answer || []).map(txt) : [], sentenceLimit: config.sentenceLimit, wordLimit: config.wordLimit });
+  if (type === 'coding') return normalizeQuestion({ ...base, answer: n.acceptedAnswers?.answer ? (n.acceptedAnswers.answer || []).map(txt) : [], language: config.language, starterCode: config.starterCode });
+  if (type === 'flowchart') return normalizeQuestion({ ...base, answer: answerJson || {} });
   if (!n.acceptedAnswers) throw bad(`${type} question needs <acceptedAnswers>`);
   return normalizeQuestion({ ...base, answer: (n.acceptedAnswers.answer || []).map(txt) });
 }

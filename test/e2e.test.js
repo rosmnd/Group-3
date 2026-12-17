@@ -76,6 +76,28 @@ test('security headers present', async () => {
   assert.equal(r.headers.get('x-powered-by'), null);
 });
 
+test('monitoring status labels keep flags distinct from completion', () => {
+  const { computeStatus, statusLabel, isFlagged } = require('../src/services/monitor');
+  const now = 1_000_000;
+  const rules = { scoring: { flagThreshold: 40 }, session: { offlineSeconds: 60, idleSeconds: 30 } };
+  const row = (changes = {}) => ({
+    attempt_id: 'attempt', status: 'in_progress', suspicion: 0,
+    last_seen: new Date(now).toISOString(), last_active: new Date(now).toISOString(), ...changes,
+  });
+
+  assert.equal(computeStatus({ attempt_id: null }, rules, now), 'not_started');
+  assert.equal(computeStatus(row({ status: 'ready' }), rules, now), 'joined');
+  assert.equal(computeStatus(row(), rules, now), 'online');
+  assert.equal(computeStatus(row({ last_active: new Date(now - 31_000).toISOString() }), rules, now), 'idle');
+  assert.equal(computeStatus(row({ last_seen: new Date(now - 61_000).toISOString() }), rules, now), 'offline');
+  assert.equal(computeStatus(row({ suspicion: 40 }), rules, now), 'flagged');
+  assert.equal(computeStatus(row({ status: 'locked', suspicion: 80 }), rules, now), 'locked');
+  assert.equal(computeStatus(row({ status: 'submitted', suspicion: 80 }), rules, now), 'submitted');
+  assert.equal(statusLabel('flagged'), 'Flagged / Caught');
+  assert.equal(statusLabel('submitted'), 'Completed / Submitted');
+  assert.equal(isFlagged(row({ status: 'submitted', submit_reason: 'max_tab_switches_exceeded' }), rules), true);
+});
+
 test('staff login: bad password rejected, csrf enforced, RBAC enforced', async () => {
   const p = client();
   assert.equal((await p.post('/api/auth/login', { email: 'prof@atlas.test', password: 'wrong-password' })).status, 401);
@@ -104,7 +126,7 @@ test('portal: classes, join by code, classwork, enrollment enforcement', async (
   const H = { 'x-csrf-token': s.acct };
   const mine = (await s.get('/api/portal/classes')).json;
   assert.equal(mine.length, 1);
-  assert.equal(mine[0].course_code, 'CS301');
+  assert.equal(mine[0].course_code, 'IT 108');
   assert.equal(mine[0].professor_name, 'Prof. Ada Reyes');
 
   // not enrolled in IT107 yet: its exam is invisible
@@ -118,7 +140,7 @@ test('portal: classes, join by code, classwork, enrollment enforcement', async (
   assert.equal((await s.get('/api/portal/classes')).json.length, 2);
 
   const work = (await s.get('/api/portal/classes/1/work')).json;
-  assert.deepEqual(work.map((w) => w.title).sort(), ['CS301 Midterm Examination', 'CS301 Quiz 1: Security Fundamentals']);
+  assert.deepEqual(work.map((w) => w.title).sort(), ['IT 108 Midterm Examination', 'IT 108 Quiz 1: Security Fundamentals']);
   assert.equal(work.find((w) => w.topic === 'Midterm').status, 'upcoming');
   assert.equal(work.find((w) => w.topic === 'Quizzes').status, 'assigned');
   assert.equal((await s.get('/api/portal/work')).json.length, 3);
@@ -243,6 +265,62 @@ test('printable paper and answer key render per student', async () => {
   assert.match((await p.get('/api/professor/exams/1/print?key=1&student_id=1')).text, /ANSWER KEY/);
 });
 
+test('printable papers and keys use dedicated layouts for supported question types', async () => {
+  const p = await prof();
+  const ownerId = (await db.one("SELECT id FROM users WHERE email='prof@atlas.test'")).id;
+  const sectionId = (await db.one('SELECT id FROM sections WHERE professor_id=$1 ORDER BY id LIMIT 1', [ownerId])).id;
+  const sectionStudent = await db.one('SELECT student_id FROM enrollments WHERE section_id=$1 ORDER BY student_id LIMIT 1', [sectionId]);
+  const questions = [
+    { type: 'true_false', prompt: 'Print true false prompt', answer: true },
+    { type: 'multiple_choice', prompt: 'Print multiple choice prompt', options: [{ id: 'a', text: 'Choice A' }, { id: 'b', text: 'Choice B' }], answer: 'b' },
+    { type: 'identification', prompt: 'Print identification prompt', answer: 'IDENTIFIER-ANSWER', possibleAnswers: ['IDENTIFIER-ALTERNATE'], matchMode: 'uppercase', sentenceMode: true, explanation: 'Identification explanation marker.' },
+    { type: 'grid', prompt: 'Print grid prompt', config: { rows: [{ id: 'r1', text: 'Grid row marker' }], columns: [{ id: 'c1', text: 'Grid checked column' }, { id: 'c2', text: 'Grid unchecked column' }] }, answer: { r1: ['c1'] }, explanation: 'Grid explanation marker.' },
+    { type: 'matching', prompt: 'Print matching prompt', config: { left: [{ id: 'l1', text: 'Matching left marker' }], right: [{ id: 'r1', text: 'Matching right marker' }] }, answer: { l1: 'r1' }, explanation: 'Matching explanation marker.' },
+    { type: 'coding', prompt: 'Print coding prompt', config: { language: 'python', starterCode: '# starter marker' }, answer: ['print("EXPECTED-CODE-SOLUTION")'], explanation: 'Coding notes marker.' },
+    { type: 'paragraph', prompt: 'Print paragraph prompt', config: { sentenceLimit: 2, wordLimit: 30 }, answer: [], explanation: 'Paragraph rubric marker.' },
+    { type: 'flowchart', prompt: 'Print flowchart prompt', config: { nodes: [{ id: 'start', label: 'Flow start marker' }], edges: [{ from: 'start', to: 'end' }] }, answer: { steps: ['EXPECTED-FLOW-STEP'] }, explanation: 'Flowchart explanation marker.' },
+    { type: 'fill_blanks', prompt: 'Print fill blanks prompt', answer: ['FILL-BLANK-ANSWER'], explanation: 'Fill blanks explanation marker.' },
+    { type: 'ordering', prompt: 'Print ordering prompt', answer: ['ORDER-FIRST', 'ORDER-SECOND'], explanation: 'Ordering explanation marker.' },
+    { type: 'enumeration', prompt: 'Print enumeration prompt', answer: ['ENUM-FIRST', 'ENUM-SECOND'], explanation: 'Enumeration explanation marker.' },
+    { type: 'short_answer', prompt: 'Print short answer prompt', answer: ['SHORT-ANSWER-KEY'] },
+  ];
+  const questionIds = [];
+  for (const question of questions) {
+    const saved = await p.post('/api/professor/questions', question);
+    assert.equal(saved.status, 201, saved.text);
+    questionIds.push(saved.json.id);
+  }
+  const exam = (await db.query(
+    `INSERT INTO exams(owner_id,section_id,title,instructions,start_at,end_at,duration_min,passing_score,
+       max_tab_switches,max_suspicion,auto_action,shuffle_questions,shuffle_options,status)
+     VALUES ($1,$2,'Printable type coverage','',now(),now()+interval '1 day',30,60,3,100,'submit',false,false,'draft')
+     RETURNING id`, [ownerId, sectionId]))[0];
+  for (let i = 0; i < questionIds.length; i++) {
+    await db.query('INSERT INTO exam_questions(exam_id,question_id,position) VALUES($1,$2,$3)', [exam.id, questionIds[i], i]);
+  }
+
+  const paper = await p.get(`/api/professor/exams/${exam.id}/print?student_id=${sectionStudent.student_id}`);
+  assert.equal(paper.status, 200);
+  for (const type of ['true_false', 'multiple_choice', 'identification', 'grid', 'matching', 'coding', 'paragraph', 'flowchart', 'fill_blanks', 'ordering', 'enumeration', 'short_answer']) {
+    assert.ok(paper.text.includes(`type-${type}`), `student paper should render ${type}`);
+  }
+  assert.match(paper.text, /Column A/);
+  assert.match(paper.text, /Grid checked column/);
+  assert.match(paper.text, /Response limit: 2 sentences maximum · 30 words maximum/);
+  assert.ok(!paper.text.includes('EXPECTED-CODE-SOLUTION'), 'student paper must not disclose the answer key');
+
+  const key = await p.get(`/api/professor/exams/${exam.id}/print?key=1&student_id=${sectionStudent.student_id}`);
+  assert.equal(key.status, 200);
+  for (const marker of ['IDENTIFIER-ALTERNATE', 'Identification explanation marker.', 'Grid explanation marker.',
+    'Matching right marker', 'EXPECTED-CODE-SOLUTION', 'Coding notes marker.', 'Paragraph rubric marker.',
+    'EXPECTED-FLOW-STEP', 'FILL-BLANK-ANSWER', 'ORDER-FIRST', 'ENUM-FIRST', 'SHORT-ANSWER-KEY']) {
+    assert.ok(key.text.includes(marker), `answer key should include ${marker}`);
+  }
+  assert.match(key.text, /check-mark/);
+  await db.query('DELETE FROM exams WHERE id=$1', [exam.id]);
+  await db.query('DELETE FROM questions WHERE id=ANY($1::int[])', [questionIds]);
+});
+
 test('XML: round trip, XSD violations and XXE are rejected', async () => {
   const p = await prof();
   const exp = await p.get('/api/professor/questions/export');
@@ -275,7 +353,7 @@ test('admin: roster import creates student accounts, class codes, user managemen
 
   // a newly created student can sign in with the issued password and sees the class
   const fresh = await portalLogin('2024-0100', createdPw['2024-0100']);
-  assert.equal((await fresh.get('/api/portal/classes')).json[0].course_code, 'CS301');
+  assert.equal((await fresh.get('/api/portal/classes')).json[0].course_code, 'IT 108');
 
   // admin creates a student with a generated password and enrolls them
   const mk = await a.post('/api/admin/students', { student_no: '2024-0300', full_name: 'Manual Student', section_id: 1 });
@@ -359,6 +437,404 @@ test('auto-submit when tab-switch limit exceeded; timer expiry auto-submits', as
   const st = await t.get('/api/student/state', { 'user-agent': 'T/2' });
   assert.equal(st.json.status, 'submitted');
   assert.equal(st.json.reason, 'time_expired');
+});
+
+test('Milestone 1: academic year filtering', async () => {
+  const p = await prof();
+  const sections = await p.get('/api/professor/sections?academicYear=2025-2026');
+  assert.equal(sections.status, 200);
+  assert.ok(sections.json.length >= 1);
+  assert.ok(sections.json.every((s) => s.academic_year === '2025-2026'));
+  assert.equal((await p.get('/api/professor/sections?academicYear=not-a-year')).json.length, 0);
+
+  const bySection = await p.get('/api/professor/sections?sectionId=1');
+  assert.equal(bySection.status, 200);
+  assert.ok(bySection.json.every((s) => s.id === 1));
+  const exams = await p.get('/api/professor/exams?academicYear=2025-2026&sectionId=1');
+  assert.equal(exams.status, 200);
+  assert.ok(exams.json.length >= 1);
+  assert.ok(exams.json.every((e) => e.academic_year === '2025-2026' && e.section_id === 1));
+});
+
+test('Professor: add section creates an assigned class section', async () => {
+  const p = await prof();
+  const term = await db.one("SELECT id FROM terms WHERE academic_year='2025-2026' LIMIT 1");
+  const created = await p.post('/api/professor/sections', {
+    term_id: term.id,
+    new_course_code: 'IT 109',
+    new_course_title: 'Database Systems',
+    name: 'BSIT 3E',
+    theme_color: '#4f78c4',
+    background_pattern: 'rings',
+  });
+  assert.equal(created.status, 201, created.text);
+  assert.equal(created.json.name, 'BSIT 3E');
+  assert.equal(created.json.theme_color, '#4f78c4');
+  assert.equal(created.json.background_pattern, 'rings');
+  assert.equal(created.json.professor_id, (await db.one("SELECT id FROM users WHERE email='prof@atlas.test'")).id);
+  assert.ok((await p.get('/api/professor/sections')).json.some((section) => section.id === created.json.id));
+  const appearance = await p.put(`/api/professor/sections/${created.json.id}/appearance`, {
+    theme_color:'#7c63b7',
+    background_pattern:'mesh',
+  });
+  assert.equal(appearance.status,200,appearance.text);
+  assert.equal(appearance.json.theme_color,'#7c63b7');
+  assert.equal(appearance.json.background_pattern,'mesh');
+});
+
+test('Milestone 1: section join open/close control', async () => {
+  const p = await staff('prof2@atlas.test', 'Prof#123456');
+  const sectionCode = (await db.one('SELECT join_code FROM sections WHERE id=2')).join_code;
+  const close = await p.post('/api/professor/sections/2/join-state', { open: false });
+  assert.equal(close.status, 200);
+  assert.equal(close.json.join_open, false);
+
+  const s = await portalLogin('2024-0005');
+  const blocked = await s.post('/api/portal/join', { code: sectionCode }, { 'x-csrf-token': s.acct });
+  assert.equal(blocked.status, 403);
+  assert.match(blocked.json.error, /closed/i);
+
+  const open = await p.post('/api/professor/sections/2/join-state', { open: true });
+  assert.equal(open.status, 200);
+  assert.equal(open.json.join_open, true);
+  const allowed = await s.post('/api/portal/join', { code: sectionCode }, { 'x-csrf-token': s.acct });
+  assert.equal(allowed.status, 201);
+});
+
+test('Milestone 1: duplicate subject + academic year enrollment guard', async () => {
+  const otherSubjectCode = (await db.one('SELECT join_code FROM sections WHERE id=2')).join_code;
+  const course = await db.one("SELECT id FROM courses WHERE code='IT 108'");
+  const second = (await db.query(
+    `INSERT INTO sections(term_id, course_id, name, professor_id, join_code)
+     SELECT id,$1,'Duplicate Guard Section',$2,'DG2025'
+     FROM terms WHERE academic_year='2025-2026' LIMIT 1
+     RETURNING id`,
+    [course.id, (await db.one("SELECT id FROM users WHERE email='prof@atlas.test'")).id]))[0];
+
+  const s = await portalLogin('2024-0003');
+  const duplicate = await s.post('/api/portal/join', { code: 'DG2025' }, { 'x-csrf-token': s.acct });
+  assert.equal(duplicate.status, 409);
+  assert.match(duplicate.json.error, /same subject.*academic year/i);
+
+  const differentSubject = await s.post('/api/portal/join', { code: otherSubjectCode }, { 'x-csrf-token': s.acct });
+  assert.equal(differentSubject.status, 201);
+
+  const nextTerm = (await db.query(
+    `INSERT INTO terms(name, academic_year, start_date, end_date)
+     VALUES ('AY 2026-2027 Term 1','2026-2027','2026-08-01','2027-01-15')
+     ON CONFLICT (name) DO UPDATE SET academic_year=EXCLUDED.academic_year RETURNING id`))[0];
+  const nextSection = (await db.query(
+    `INSERT INTO sections(term_id, course_id, name, professor_id, join_code)
+     VALUES ($1,$2,'Next AY Section',$3,'CSNEXT')
+     ON CONFLICT DO NOTHING RETURNING id`,
+    [nextTerm.id, course.id, (await db.one("SELECT id FROM users WHERE email='prof@atlas.test'")).id]))[0];
+  assert.ok(nextSection);
+  const nextYear = await s.post('/api/portal/join', { code: 'CSNEXT' }, { 'x-csrf-token': s.acct });
+  assert.equal(nextYear.status, 201);
+
+  await assert.rejects(
+    db.query('INSERT INTO enrollments(student_id, section_id) VALUES ($1,$2)', [3, second.id]),
+    /Duplicate enrollment/i);
+});
+
+test('Step 2: question CRUD, explanation visibility, identification, grid, and paragraph validation', async () => {
+  const p = await prof();
+  const strict = await p.post('/api/professor/questions', {
+    type: 'identification',
+    prompt: 'Enter the exact code ATLAS.',
+    topic: 'Step2',
+    difficulty: 'medium',
+    points: 2,
+    answer: 'ATLAS',
+    possibleAnswers: ['Atlas'],
+    matchMode: 'case_sensitive',
+    sentenceMode: false,
+    explanation: 'ATLAS is the exact uppercase answer.',
+  });
+  assert.equal(strict.status, 201);
+  const strictId = strict.json.id;
+  assert.equal((await p.put(`/api/professor/questions/${strictId}`, {
+    type: 'identification', prompt: 'Enter the exact code ATLAS.', topic: 'Step2', difficulty: 'hard',
+    points: 2, answer: 'ATLAS', possibleAnswers: ['Atlas'], matchMode: 'case_sensitive',
+    sentenceMode: true, explanation: 'Updated explanation.',
+  })).status, 200);
+
+  const grid = await p.post('/api/professor/questions', {
+    type: 'grid', prompt: 'Match each item.', topic: 'Step2', points: 2,
+    explanation: 'Correct row and column matches.',
+    config: { rows: [{ id: 'r1', text: 'Row 1' }, { id: 'r2', text: 'Row 2' }],
+      columns: [{ id: 'c1', text: 'Yes' }, { id: 'c2', text: 'No' }] },
+    answer: { r1: ['c1'], r2: ['c2'] },
+  });
+  assert.equal(grid.status, 201, grid.text);
+
+  const paragraph = await p.post('/api/professor/questions', {
+    type: 'paragraph', prompt: 'Write a short summary.', topic: 'Step2', points: 3,
+    explanation: 'A two-sentence, ten-word limit is used.',
+    config: { sentenceLimit: 2, wordLimit: 10 }, answer: [],
+  });
+  assert.equal(paragraph.status, 201);
+
+  const owner = await db.one("SELECT id FROM users WHERE email='prof@atlas.test'");
+  const examRow = (await db.query(
+    `INSERT INTO exams(owner_id, section_id, title, instructions, start_at, end_at, duration_min,
+       passing_score, max_tab_switches, max_suspicion, auto_action, shuffle_questions, shuffle_options, status, published_at)
+     VALUES ($1,1,'Step 2 Question Types','Answer carefully.',now()-interval '1 minute',now()+interval '1 hour',
+       30,60,3,100,'submit',false,false,'published',now()) RETURNING id`,
+    [owner.id]))[0];
+  await db.query('INSERT INTO exam_questions(exam_id, question_id, position) VALUES ($1,$2,0),($1,$3,1),($1,$4,2)',
+    [examRow.id, strictId, grid.json.id, paragraph.json.id]);
+
+  const s = await portalLogin('2024-0005');
+  const entered = await s.post(`/api/portal/exams/${examRow.id}/start`, {}, { 'x-csrf-token': s.acct, 'user-agent': 'Step2/1' });
+  assert.equal(entered.status, 200, entered.text);
+  const studentState = await s.get('/api/student/state', { 'user-agent': 'Step2/1' });
+  s.csrf = studentState.json.csrf;
+  const started = await s.post('/api/student/start', {}, { 'user-agent': 'Step2/1' });
+  assert.equal(started.status, 200, started.text);
+  assert.ok(!JSON.stringify(started.json.questions).includes('Updated explanation.'));
+  assert.ok(!JSON.stringify(started.json.questions).includes('"ATLAS"'));
+  const questions = started.json.questions;
+  const strictQ = questions.find((q) => q.id === strictId);
+  const gridQ = questions.find((q) => q.id === grid.json.id);
+  const paragraphQ = questions.find((q) => q.id === paragraph.json.id);
+
+  const paragraphTooLong = await s.req('PUT', '/api/student/answers', { answers: [
+    { q: paragraphQ.id, v: 'One two three four five six seven eight nine ten eleven.', seq: 1 },
+  ] }, { 'user-agent': 'Step2/1' });
+  assert.equal(paragraphTooLong.status, 400);
+
+  const strictSave = await s.req('PUT', '/api/student/answers', { answers: [
+    { q: strictQ.id, v: 'atlas', seq: 1 },
+    { q: gridQ.id, v: { r1: ['c1'], r2: ['c2'] }, seq: 2 },
+    { q: paragraphQ.id, v: 'This is a summary. It stays concise.', seq: 3 },
+  ] }, { 'user-agent': 'Step2/1' });
+  assert.equal(strictSave.status, 200);
+  await s.post('/api/student/submit', {}, { 'user-agent': 'Step2/1' });
+  const released = await p.post(`/api/professor/exams/${examRow.id}/release-scores`, {});
+  assert.equal(released.status, 200);
+  const submitted = await s.get('/api/student/state', { 'user-agent': 'Step2/1' });
+  assert.equal(submitted.status, 200);
+  assert.equal(submitted.json.status, 'submitted');
+  assert.ok(submitted.json.review.some((q) => q.id === strictId && q.explanation === 'Updated explanation.'));
+  assert.ok(submitted.json.review.some((q) => q.id === grid.json.id && q.isCorrect));
+  assert.equal(submitted.json.review.find((q) => q.id === strictId).isCorrect, false);
+
+  const excess = await s.post(`/api/portal/exams/${examRow.id}/start`, {}, { 'x-csrf-token': s.acct, 'user-agent': 'Step2/1' });
+  assert.equal(excess.status, 409);
+  assert.equal((await p.req('DELETE', `/api/professor/questions/${strictId}`)).status, 409);
+});
+
+test('Step 3: analytics, audit scope, score release, and templated upload', async () => {
+  const p = await prof();
+  const p2 = await staff('prof2@atlas.test', 'Prof#123456');
+
+  const summary = await p.get('/api/professor/dashboard/summary?academicYear=2025-2026&sectionId=1');
+  assert.equal(summary.status, 200);
+  assert.ok(summary.json.summary.totalExams >= 1);
+  assert.ok(summary.json.summary.activeSections >= 1);
+  assert.ok(summary.json.summary.enrolledStudents >= 1);
+  assert.ok(summary.json.savedExams.every((e) => e.academic_year === '2025-2026'));
+
+  assert.equal((await p2.get('/api/professor/dashboard/summary?sectionId=1')).status, 403);
+  const flags = await p.get('/api/professor/analytics/flags?academicYear=2025-2026&sectionId=1');
+  assert.equal(flags.status, 200);
+  assert.ok(Array.isArray(flags.json.bySection));
+  assert.ok(Array.isArray(flags.json.byAcademicYear));
+  assert.ok(flags.json.summary.total_attempts >= 0);
+  assert.ok(flags.json.bySection.every((section) => section.section_id === 1 && section.academic_year === '2025-2026'));
+  const p2Flags = await p2.get('/api/professor/analytics/flags');
+  assert.equal(p2Flags.status, 200);
+  assert.ok(p2Flags.json.bySection.every((section) => section.section_id !== 1));
+
+  await p.post('/api/professor/sections/1/reset-code', {});
+  const ownAudit = await p.get('/api/professor/audit?limit=500');
+  assert.equal(ownAudit.status, 200);
+  const ownId = (await db.one("SELECT id FROM users WHERE email='prof@atlas.test'")).id;
+  assert.ok(ownAudit.json.some((r) => r.actor_id === ownId));
+  const p2Audit = await p2.get('/api/professor/audit?limit=500');
+  assert.equal(p2Audit.status, 200);
+  assert.ok(!p2Audit.json.some((r) => r.actor_id === ownId));
+
+  const template = await p.post('/api/professor/templates/extract', {
+    format: 'json',
+    data: JSON.stringify({ questions: [
+      { type:'multiple_choice', prompt:'Template question?', points:1, topic:'Template',
+        options:[{id:'a',text:'No'},{id:'b',text:'Yes'}], answer:'b',
+        explanation:'Yes is the correct option.' },
+    ] }),
+  });
+  assert.equal(template.status, 200);
+  assert.equal(template.json.extracted, 1);
+  const templateSave = await p.post('/api/professor/templates/save', {
+    section_id: null,
+    questions: template.json.questions,
+  });
+  assert.equal(templateSave.status, 201);
+  assert.equal(templateSave.json.imported, 1);
+
+  const question = await p.post('/api/professor/questions', {
+    type:'multiple_choice', prompt:'Step 3 released score question?', points:1, topic:'Step3',
+    options:[{id:'a',text:'No'},{id:'b',text:'Yes'}], answer:'b',
+    explanation:'The template answer is Yes.',
+  });
+  assert.equal(question.status, 201);
+  const examPayload = {
+    title:'Step 3 Release', instructions:'Submit once.', topic:'Step3',
+    section_id:1, start_at:new Date(Date.now()-60000).toISOString(), end_at:new Date(Date.now()+3600000).toISOString(),
+    duration_min:30, passing_score:60, max_tab_switches:3, max_suspicion:100, auto_action:'submit',
+    shuffle_questions:false, shuffle_options:false, score_release_mode:'manual',
+    question_ids:[question.json.id], question_parts:{[question.json.id]:'I.'}, parts:['I.'],
+  };
+  const created = await p.post('/api/professor/exams', examPayload);
+  assert.equal(created.status,201,created.text);
+  const exam = { id:created.json.id };
+  const createdSettings = await p.get(`/api/professor/exams/${exam.id}`);
+  assert.equal(createdSettings.status,200);
+  assert.equal(createdSettings.json.score_release_mode,'manual');
+  await p.put(`/api/professor/exams/${exam.id}`, {...examPayload, score_release_mode:'automatic_after_submission'});
+  const updatedSettings = await p.get(`/api/professor/exams/${exam.id}`);
+  assert.equal(updatedSettings.status,200);
+  assert.equal(updatedSettings.json.score_release_mode,'automatic_after_submission');
+  await p.put(`/api/professor/exams/${exam.id}`, examPayload);
+  await p.post(`/api/professor/exams/${exam.id}/publish`,{published:true});
+
+  const student = await portalLogin('2024-0004');
+  const entered = await student.post(`/api/portal/exams/${exam.id}/start`,{},{
+    'x-csrf-token':student.acct,'user-agent':'Step3/1',
+  });
+  assert.equal(entered.status,200,entered.text);
+  const state = await student.get('/api/student/state',{'user-agent':'Step3/1'});
+  student.csrf=state.json.csrf;
+  await student.post('/api/student/start',{},{'user-agent':'Step3/1'});
+  await student.req('PUT','/api/student/answers',{answers:[{q:question.json.id,v:'b',seq:1}]},{'user-agent':'Step3/1'});
+  await student.post('/api/student/submit',{},{'user-agent':'Step3/1'});
+  let withheld = await student.get('/api/student/state',{'user-agent':'Step3/1'});
+  assert.equal(withheld.json.scoreReleased,false);
+  assert.equal(withheld.json.review,undefined);
+  assert.equal('score' in withheld.json,false);
+  assert.equal('maxScore' in withheld.json,false);
+  assert.equal('scoreOverride' in withheld.json,false);
+  const withheldPortal = await student.get(`/api/portal/exams/${exam.id}`,{'x-csrf-token':student.acct,'user-agent':'Step3/1'});
+  assert.equal(withheldPortal.status,200);
+  assert.equal(withheldPortal.json.scoreReleased,false);
+  assert.equal('score' in withheldPortal.json,false);
+  assert.equal('maxScore' in withheldPortal.json,false);
+  const withheldReview = await student.get(`/api/student/review/${exam.id}`,{'user-agent':'Step3/1'});
+  assert.equal(withheldReview.status,403);
+  assert.equal(withheldReview.json.error,'Score has not been released');
+
+  const release = await p.post(`/api/professor/exams/${exam.id}/release-scores`,{});
+  assert.equal(release.status,200);
+  const released = await student.get('/api/student/state',{'user-agent':'Step3/1'});
+  assert.equal(released.json.scoreReleased,true);
+  assert.ok(released.json.review.some((q)=>q.id===question.json.id && q.explanation));
+  assert.equal(released.json.score,1);
+  const releasedReview = await student.get(`/api/student/review/${exam.id}`,{'user-agent':'Step3/1'});
+  assert.equal(releasedReview.status,200,releasedReview.text);
+  assert.equal(releasedReview.json.status,'submitted');
+  assert.equal(releasedReview.json.scoreReleased,true);
+  assert.equal(releasedReview.json.score,1);
+  const releasedQuestion = releasedReview.json.review.find((q)=>q.id===question.json.id);
+  assert.equal(releasedQuestion.response,'b');
+  assert.equal(releasedQuestion.answer,'b');
+  assert.equal(releasedQuestion.explanation,'The template answer is Yes.');
+
+  const resend = await p.post(`/api/professor/exams/${exam.id}/resend-scores`,{});
+  assert.equal(resend.status,200);
+  assert.equal(resend.json.resend,true);
+
+  const threshold = (await require('../src/services/rules').get()).scoring.flagThreshold;
+  const examSectionId = (await db.one('SELECT section_id FROM exams WHERE id=$1', [exam.id])).section_id;
+  await db.query('UPDATE attempts SET suspicion=$2 WHERE exam_id=$1', [exam.id, threshold]);
+  const updatedFlags = await p.get(`/api/professor/analytics/flags?academicYear=2025-2026&sectionId=${examSectionId}`);
+  assert.equal(updatedFlags.status, 200, updatedFlags.text);
+  assert.ok(updatedFlags.json.summary.flagged_attempts >= 1);
+  assert.ok(updatedFlags.json.byAcademicYear.some((year) => year.academic_year === '2025-2026' && year.flagged_attempts >= 1));
+  assert.ok(updatedFlags.json.bySection.some((section) => section.section_id === examSectionId && section.flagged >= 1));
+
+  const audit = require('../src/services/audit');
+  const studentRow = await db.one("SELECT id FROM students WHERE student_no='2024-0004'");
+  const ownAttempt = await db.one('SELECT id FROM attempts WHERE exam_id=$1 AND student_id=$2', [exam.id, studentRow.id]);
+  const p2Id = (await db.one("SELECT id FROM users WHERE email='prof2@atlas.test'")).id;
+  const otherExam = await db.one(
+    `SELECT e.id FROM exams e JOIN sections s ON s.id=e.section_id
+     WHERE s.professor_id=$1 AND e.owner_id=$1 ORDER BY e.id LIMIT 1`, [p2Id]);
+  const otherSectionId = (await db.one('SELECT id FROM sections WHERE professor_id=$1 ORDER BY id LIMIT 1', [p2Id])).id;
+  assert.ok(ownAttempt);
+  assert.ok(otherExam);
+  await audit.log({ id: studentRow.id, role: 'student' }, 'test.audit.student', 'student', studentRow.id, { section_id: examSectionId });
+  await audit.log({ id: studentRow.id, role: 'student' }, 'test.audit.attempt', 'attempt', ownAttempt.id, { exam_id: exam.id });
+  await audit.log({ id: null, role: 'system' }, 'test.audit.own-exam', 'exam', exam.id, {});
+  await audit.log({ id: null, role: 'system' }, 'test.audit.other-exam', 'exam', otherExam.id, {});
+
+  const scopedAudit = await p.get(`/api/professor/audit?limit=500&academicYear=2025-2026&sectionId=${examSectionId}`);
+  assert.equal(scopedAudit.status, 200);
+  const scopedActions = scopedAudit.json.map((row) => row.action);
+  assert.ok(scopedActions.includes('test.audit.student'));
+  assert.ok(scopedActions.includes('test.audit.attempt'));
+  assert.ok(scopedActions.includes('test.audit.own-exam'));
+  assert.ok(!scopedActions.includes('test.audit.other-exam'));
+  assert.equal((await p.get(`/api/professor/audit?sectionId=${otherSectionId}`)).status, 403);
+  const otherScopedAudit = await p2.get('/api/professor/audit?limit=500');
+  assert.ok(otherScopedAudit.json.some((row) => row.action === 'test.audit.other-exam'));
+  assert.ok(!otherScopedAudit.json.some((row) => row.action === 'test.audit.own-exam'));
+  assert.deepEqual(await audit.verifyChain(), { valid: true, brokenAt: null });
+});
+
+test('Step 4: clean exam builder, persisted Roman-numeral parts, and strict answer modes', async () => {
+  const p = await prof();
+  const now = new Date();
+  const payload = {
+    title: 'Parts workflow test',
+    topic: 'Quiz',
+    instructions: '',
+    section_id: 1,
+    start_at: new Date(now.getTime() - 60000),
+    end_at: new Date(now.getTime() + 3600000),
+    duration_min: 30,
+    passing_score: 60,
+    max_tab_switches: 3,
+    max_suspicion: 100,
+    auto_action: 'submit',
+    shuffle_questions: false,
+    shuffle_options: false,
+    parts: ['I.', 'II.'],
+    question_ids: [],
+  };
+  const created = await p.post('/api/professor/exams', payload);
+  assert.equal(created.status, 201, created.text);
+  const cleanExam = (await p.get(`/api/professor/exams/${created.json.id}`)).json;
+  assert.deepEqual(cleanExam.question_ids, [], 'an exam starts without unrelated question-bank items');
+  assert.deepEqual(cleanExam.parts, ['I.', 'II.']);
+
+  const first = await p.post('/api/professor/questions', {
+    type: 'true_false', prompt: 'The first part is labeled I.', answer: true, explanation: 'It is the first part.',
+  });
+  const second = await p.post('/api/professor/questions', {
+    type: 'short_answer', prompt: 'The second part is labeled II.', answer: ['second'], explanation: 'It is the second part.',
+  });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  const attached = await p.put(`/api/professor/exams/${created.json.id}`, {
+    ...payload,
+    question_ids: [first.json.id, second.json.id],
+    question_parts: { [first.json.id]: 'I.', [second.json.id]: 'II.' },
+  });
+  assert.equal(attached.status, 200, attached.text);
+  const grouped = (await p.get(`/api/professor/exams/${created.json.id}`)).json;
+  assert.deepEqual(grouped.question_parts, {
+    [first.json.id]: 'I.',
+    [second.json.id]: 'II.',
+  });
+
+  const { normalizeQuestion, gradeResponse } = require('../src/lib/questionModel');
+  const upper = normalizeQuestion({ type: 'identification', prompt: 'Case check', answer: 'ATLAS', matchMode: 'uppercase' });
+  assert.equal(gradeResponse(upper, { v: 'ATLAS' }).correct, true);
+  assert.equal(gradeResponse(upper, { v: 'atlas' }).correct, false);
+  const lower = normalizeQuestion({ type: 'identification', prompt: 'Case check', answer: 'atlas', matchMode: 'lowercase' });
+  assert.equal(gradeResponse(lower, { v: 'atlas' }).correct, true);
+  assert.equal(gradeResponse(lower, { v: 'ATLAS' }).correct, false);
 });
 
 test('optional exam access code, password change and account deactivation', async () => {
